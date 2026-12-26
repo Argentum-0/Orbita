@@ -6,8 +6,6 @@ dist.mkdir(exist_ok=True)
 os.chdir(root)
 binary=root/'target/x86_64-pc-windows-msvc/release/orbit.exe'
 shutil.copyfile(binary,dist/'Orbit.exe')
-guide=dist/'Как пользоваться.txt'
-guide.write_bytes((root/'docs/guide.txt').read_text('utf-8-sig').replace('\n','\r\n').encode('utf-8-sig'))
 target="x86_64-pc-windows-msvc"
 def cargo(*args):
     return subprocess.check_output(['cargo', *args, '--locked', '--offline'],encoding='utf-8')
@@ -32,7 +30,7 @@ for txt, packages in sections.items():
 (dist/'Лицензии библиотек.txt').write_text(notices,encoding='utf-8-sig')
 version=next(p['version'] for p in metadata['packages'] if p['id']==metadata['resolve']['root'])
 archive=dist/f'Orbit-{version}-Windows-x64.zip'
-items=['Orbit.exe','Как пользоваться.txt','Лицензии библиотек.txt']
+items=['Orbit.exe','Лицензии библиотек.txt']
 with zipfile.ZipFile(archive,'w',zipfile.ZIP_DEFLATED,compresslevel=8) as z:
     for name in items: z.write(dist/name,name)
 with zipfile.ZipFile(archive) as z:
