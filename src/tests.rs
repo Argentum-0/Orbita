@@ -1,0 +1,395 @@
+use crate::*;
+use std::net::{Ipv4Addr, TcpListener};
+use std::time::Instant;
+
+fn test_home() -> PathBuf {
+    let base = PathBuf::from("checks").join(&random()[..12]);
+    fs::create_dir_all(&base).unwrap();
+    fs::canonicalize(base).unwrap()
+}
+fn pair() -> (Arc<App>, Arc<App>, PathBuf, String) {
+    let base = test_home();
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let sender = App::new(base.join("sender"), base.join("incoming_A"), net::PORT).unwrap();
+    let receiver = App::new(
+        base.join("receiver"),
+        base.join("incoming_B"),
+        listener.local_addr().unwrap().port(),
+    )
+    .unwrap();
+    net::listen(receiver.clone(), listener).unwrap();
+    let key = net::register_loopback(&sender, &receiver);
+    (sender, receiver, base, key)
+}
+fn job(app: &App, id: &str) -> Job {
+    app.db
+        .lock()
+        .unwrap()
+        .jobs
+        .iter()
+        .find(|j| j.id == id)
+        .cloned()
+        .unwrap_or_default()
+}
+fn wait_for(app: &App, id: &str, pred: impl Fn(&Job) -> bool) -> Job {
+    let now = Instant::now();
+    loop {
+        let j = job(app, id);
+        if pred(&j) {
+            return j;
+        }
+        assert!(
+            now.elapsed().as_secs() < 15 && j.state != "error",
+            "{} / {:?}",
+            j.view(),
+            app.snapshot()
+        );
+        thread::sleep(Duration::from_millis(12));
+    }
+}
+fn consent(a: &Arc<App>, b: &Arc<App>, id: &str) {
+    let j = wait_for(a, id, |j| j.state == "verify");
+    let r = wait_for(b, id, |j| j.state == "verify");
+    assert_eq!(j.code, r.code);
+    assert_eq!(j.code.len(), 6);
+    a.action(id, "confirm", "incorrect").unwrap();
+    assert!(!job(a, id).consent);
+    b.action(id, "confirm", &r.code).unwrap();
+    a.action(id, "confirm", &j.code).unwrap();
+}
+
+#[test]
+fn transfer_pause_drop_reconnect_and_repeat() {
+    let (a, b, base, key) = pair();
+    let source = base.join("Фотографии");
+    fs::create_dir_all(source.join("2026").join("Пустая папка")).unwrap();
+    let content = (0..files::BLOCK * 14 + 79)
+        .map(|i| (i % 251) as u8)
+        .collect::<Vec<_>>();
+    fs::write(source.join("2026").join("Архив.zip"), &content).unwrap();
+    fs::write(source.join("2026").join("ноль.txt"), []).unwrap();
+    fs::write(base.join("hello.txt"), b"Orbit").unwrap();
+    let paths = vec![source, base.join("hello.txt")];
+    a.cut_at.store((3 * files::BLOCK) as u64, Ordering::SeqCst);
+    let id = transfer::queue(&a, &key, paths.clone()).unwrap();
+    b.db.lock().unwrap().profile.name = "Другой".into();
+    consent(&a, &b, &id);
+    let j = wait_for(&a, &id, |j| j.state == "waiting" && j.done > 0);
+    assert_eq!(j.done, (3 * files::BLOCK) as u64);
+    b.action(&id, "pause", "").unwrap();
+    let hold = wait_for(&a, &id, |j| j.remote_paused);
+    thread::sleep(Duration::from_millis(700));
+    assert_eq!(hold.done, job(&a, &id).done);
+    a.action(&id, "pause", "").unwrap();
+    b.action(&id, "resume", "").unwrap();
+    wait_for(&b, &id, |j| j.remote_paused);
+    a.action(&id, "resume", "").unwrap();
+    wait_for(&a, &id, |j| j.state == "done");
+    let dir = job(&b, &id).folder;
+    assert_eq!(
+        fs::read(dir.join("Фотографии/2026/Архив.zip")).unwrap(),
+        content
+    );
+    assert!(dir.join("Фотографии/2026/Пустая папка").is_dir());
+    assert_eq!(
+        fs::metadata(dir.join("Фотографии/2026/ноль.txt"))
+            .unwrap()
+            .len(),
+        0
+    );
+    assert_eq!(fs::read(dir.join("hello.txt")).unwrap(), b"Orbit");
+    let id2 = transfer::queue(&a, &key, paths).unwrap();
+    consent(&a, &b, &id2);
+    wait_for(&a, &id2, |j| j.state == "done");
+    let dir2 = job(&b, &id2).folder;
+    assert_ne!(dir, dir2);
+    assert!(dir.exists() && dir2.exists());
+    let saved: Db = load(&b.home.join("profile.json")).unwrap();
+    assert_eq!(saved.jobs.len(), 2);
+    assert!(saved.jobs.iter().all(|j| j.state == "done"));
+    b.stop.store(true, Ordering::Relaxed);
+}
+
+#[test]
+fn declined_request_writes_no_files() {
+    let (a, b, base, key) = pair();
+    fs::write(base.join("test"), b"dont transfer").unwrap();
+    let id = transfer::queue(&a, &key, vec![base.join("test")]).unwrap();
+    wait_for(&b, &id, |j| j.state == "verify");
+    b.action(&id, "cancel", "").unwrap();
+    wait_for(&a, &id, |j| j.state == "declined");
+    assert!(!base.join("incoming_B").exists());
+    b.stop.store(true, Ordering::Relaxed);
+}
+
+#[test]
+fn windows_paths_and_large_lengths() {
+    let file = |s: &str| files::Item {
+        path: s.into(),
+        size: 9_000_000_001,
+        dir: false,
+        modified: 0,
+    };
+    for s in [
+        "",
+        "../out",
+        "D:\\out",
+        "x:stream",
+        "CON.txt",
+        "nul",
+        "COM2.exe",
+        "bad.",
+        "folder/file",
+        "/out",
+        "..",
+        "x\\..\\out",
+        "prn .log",
+        "x\u{202e}txt",
+    ] {
+        assert!(files::validate(&[file(s)]).is_err(), "path {s}");
+    }
+    assert!(files::validate(&[file("Test"), file("test")]).is_err());
+    assert_eq!(
+        files::validate(&[file("большой.bin")]).unwrap(),
+        9_000_000_001
+    );
+}
+
+#[test]
+#[ignore = "Передаёт 4 ГиБ с небольшим на NTFS. Запускать явно."]
+fn large_transfer_and_restart() {
+    use std::{
+        io::{Seek, SeekFrom},
+        os::windows::{
+            fs::{MetadataExt, OpenOptionsExt},
+            io::AsRawHandle,
+        },
+        ptr::{null, null_mut},
+    };
+    use windows_sys::Win32::System::{
+        IO::DeviceIoControl,
+        Ioctl::{FSCTL_SET_COMPRESSION, FSCTL_SET_SPARSE},
+    };
+    let (a, b, base, key) = pair();
+    let inbox = base.join("incoming_B");
+    fs::create_dir_all(&inbox).unwrap();
+    // NTFS compression for synthetic zeroes keeps this test small on disk.
+    let mut transferred = 0;
+    let compression = 1u16;
+    {
+        let dir = fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .custom_flags(0x02000000)
+            .open(&inbox)
+            .unwrap();
+        let ok = unsafe {
+            DeviceIoControl(
+                dir.as_raw_handle(),
+                FSCTL_SET_COMPRESSION,
+                (&compression as *const u16).cast(),
+                2,
+                null_mut(),
+                0,
+                &mut transferred,
+                null_mut(),
+            )
+        };
+        assert_ne!(ok, 0, "{}", io::Error::last_os_error());
+    }
+    assert_ne!(fs::metadata(&inbox).unwrap().file_attributes() & 0x800, 0);
+    let path = base.join("Большой файл.bin");
+    let len = (1u64 << 32) + 2 * files::BLOCK as u64 + 47;
+    {
+        let mut f = File::create(&path).unwrap();
+        let ok = unsafe {
+            DeviceIoControl(
+                f.as_raw_handle(),
+                FSCTL_SET_SPARSE,
+                null(),
+                0,
+                null_mut(),
+                0,
+                &mut transferred,
+                null_mut(),
+            )
+        };
+        assert_ne!(ok, 0);
+        f.write_all(b"Orbit").unwrap();
+        f.seek(SeekFrom::Start((1u64 << 32) - 3)).unwrap();
+        f.write_all(b"cross-boundary").unwrap();
+        f.seek(SeekFrom::Start(len - 4)).unwrap();
+        f.write_all(b"done").unwrap();
+    }
+    let cut = 1u64 << 32;
+    a.cut_at.store(cut, Ordering::SeqCst);
+    let id = transfer::queue(&a, &key, vec![path.clone()]).unwrap();
+    consent(&a, &b, &id);
+    let since = Instant::now();
+    loop {
+        let j = job(&a, &id);
+        if j.state == "waiting" && j.done == cut {
+            break;
+        }
+        assert!(
+            j.state != "error" && since.elapsed().as_secs() < 240,
+            "{:?}",
+            j.view()
+        );
+        thread::sleep(Duration::from_millis(10))
+    }
+    a.stop.store(true, Ordering::SeqCst);
+    wait_for(&b, &id, |j| j.state == "waiting" && j.done == cut);
+    b.stop.store(true, Ordering::SeqCst);
+    eprintln!(
+        "Received {cut} bytes in {:?}. Restarting both endpoints.",
+        since.elapsed()
+    );
+    thread::sleep(Duration::from_millis(180));
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let fresh_a = App::new(a.home.clone(), base.join("incoming_A"), net::PORT).unwrap();
+    let fresh_b = App::new(b.home.clone(), inbox, listener.local_addr().unwrap().port()).unwrap();
+    net::listen(fresh_b.clone(), listener).unwrap();
+    assert_eq!(key, net::register_loopback(&fresh_a, &fresh_b));
+    assert!(job(&fresh_a, &id).paused);
+    fresh_a.action(&id, "resume", "").unwrap();
+    wait_for(&fresh_a, &id, |j| j.state == "done");
+    let final_job = job(&fresh_b, &id);
+    let result = final_job.folder.join("Большой файл.bin");
+    assert_eq!(final_job.done, len);
+    assert_eq!(fs::metadata(&result).unwrap().len(), len);
+    let digest = |p: &Path| {
+        let mut f = File::open(p).unwrap();
+        let mut data = vec![0; files::BLOCK];
+        let mut h = Sha256::new();
+        loop {
+            let n = f.read(&mut data).unwrap();
+            if n == 0 {
+                break;
+            }
+            h.update(&data[..n])
+        }
+        format!("{:x}", h.finalize())
+    };
+    let expected = digest(&path);
+    assert_eq!(expected, digest(&result));
+    eprintln!("OK. SHA-256 {expected}, size {len}");
+    fresh_b.stop.store(true, Ordering::SeqCst);
+}
+
+#[test]
+fn discovery_exchange_and_avatar() {
+    use std::net::UdpSocket;
+    let (a, b, base, _) = pair();
+    let pic = files::avatar(Path::new("ui/orbit.png")).unwrap();
+    assert!(pic.len() < 12000 && pic.starts_with("/9j/"));
+    {
+        let mut db = b.db.lock().unwrap();
+        db.profile.name = "Тестовый ПК".into();
+        db.profile.avatar = pic.clone();
+        b.persist(&db).unwrap();
+    }
+    let restored = App::new(b.home.clone(), base.join("incoming_B"), b.port).unwrap();
+    assert_eq!(restored.identity.cert, b.identity.cert);
+    let listener = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let addr = listener.local_addr().unwrap();
+    net::discover(restored.clone(), listener).unwrap();
+    let socket = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    socket
+        .set_read_timeout(Some(Duration::from_secs(3)))
+        .unwrap();
+    let mut buffer = [0; 16384];
+    a.peers.lock().unwrap().clear();
+    socket.send_to(&net::beacon(&a, true), addr).unwrap();
+    let (n, from) = socket.recv_from(&mut buffer).unwrap();
+    assert_eq!(from, addr);
+    assert!(!net::register(&a, Ipv4Addr::LOCALHOST, &buffer[..n]));
+    let view = a.snapshot();
+    assert_eq!(view["peers"][0]["name"], "Тестовый ПК");
+    assert_eq!(view["peers"][0]["avatar"], pic);
+    assert_eq!(restored.snapshot()["peers"].as_array().unwrap().len(), 1);
+    assert!(!net::register(
+        &a,
+        Ipv4Addr::LOCALHOST,
+        &net::beacon(&a, true)
+    ));
+    assert_eq!(a.peers.lock().unwrap().len(), 1);
+    assert!(!net::local(Ipv4Addr::new(8, 8, 8, 8)));
+    b.stop.store(true, Ordering::Relaxed);
+    restored.stop.store(true, Ordering::Relaxed);
+}
+
+#[test]
+fn empty_folder_and_empty_file() {
+    let (a, b, base, key) = pair();
+    fs::create_dir(base.join("Пустая папка")).unwrap();
+    fs::write(base.join("0.txt"), b"").unwrap();
+    let id = transfer::queue(
+        &a,
+        &key,
+        vec![base.join("Пустая папка"), base.join("0.txt")],
+    )
+    .unwrap();
+    consent(&a, &b, &id);
+    wait_for(&a, &id, |j| j.state == "done");
+    let r = job(&b, &id);
+    assert_eq!(r.total, 0);
+    assert!(r.folder.join("Пустая папка").is_dir());
+    assert!(r.folder.join("0.txt").is_file());
+    b.stop.store(true, Ordering::Relaxed);
+}
+
+#[test]
+fn simultaneous_transfers_in_both_directions() {
+    let base = test_home();
+    let endpoint = |name: &str| {
+        let tcp = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let app = App::new(
+            base.join(name),
+            base.join(name).join("receive"),
+            tcp.local_addr().unwrap().port(),
+        )
+        .unwrap();
+        net::listen(app.clone(), tcp).unwrap();
+        app
+    };
+    let a = endpoint("A");
+    let b = endpoint("B");
+    let ka = net::register_loopback(&b, &a);
+    let kb = net::register_loopback(&a, &b);
+    let pa = a.home.join("Одинаковое имя.txt");
+    let pb = b.home.join("Одинаковое имя.txt");
+    fs::write(&pa, b"A").unwrap();
+    fs::write(&pb, b"B").unwrap();
+    let ab = transfer::queue(&a, &kb, vec![pa]).unwrap();
+    let ba = transfer::queue(&b, &ka, vec![pb]).unwrap();
+    consent(&a, &b, &ab);
+    consent(&b, &a, &ba);
+    wait_for(&a, &ab, |j| j.state == "done");
+    wait_for(&b, &ba, |j| j.state == "done");
+    assert_eq!(
+        fs::read(job(&a, &ba).folder.join("Одинаковое имя.txt")).unwrap(),
+        b"B"
+    );
+    assert_eq!(
+        fs::read(job(&b, &ab).folder.join("Одинаковое имя.txt")).unwrap(),
+        b"A"
+    );
+    a.stop.store(true, Ordering::Relaxed);
+    b.stop.store(true, Ordering::Relaxed);
+}
+
+#[test]
+fn changed_source_is_not_silently_sent() {
+    let (a, b, base, key) = pair();
+    let path = base.join("test.dat");
+    fs::write(&path, b"first").unwrap();
+    let id = transfer::queue(&a, &key, vec![path.clone()]).unwrap();
+    wait_for(&b, &id, |j| j.state == "verify");
+    fs::write(path, b"different file").unwrap();
+    consent(&a, &b, &id);
+    let j = wait_for(&a, &id, |j| j.state == "error");
+    assert!(j.message.contains("изменился"));
+    assert!(!job(&b, &id).folder.exists());
+    b.stop.store(true, Ordering::Relaxed);
+}
