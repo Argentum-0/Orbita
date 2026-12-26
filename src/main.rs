@@ -12,6 +12,7 @@ use std::{
     time::Duration,
 };
 mod files;
+mod inbox;
 mod net;
 mod state;
 #[cfg(test)]

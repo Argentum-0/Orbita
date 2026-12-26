@@ -25,6 +25,8 @@ pub struct Job {
     pub paused: bool,
     pub approved: bool,
     pub folder: PathBuf,
+    #[serde(default)]
+    pub direct: bool,
     #[serde(skip)]
     pub code: String,
     #[serde(skip)]
@@ -105,6 +107,7 @@ pub struct App {
     pub peers: Mutex<HashMap<String, Peer>>,
     pub identity: net::Identity,
     pub active: Mutex<HashSet<String>>,
+    pub publishing: Mutex<()>,
     pub notice: Mutex<String>,
     pub port: u16,
     pub ips: Mutex<Vec<String>>,
@@ -236,6 +239,7 @@ impl App {
             peers: Mutex::default(),
             identity,
             active: Mutex::default(),
+            publishing: Mutex::default(),
             notice: Mutex::default(),
             port,
             ips: Mutex::default(),

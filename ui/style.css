@@ -173,9 +173,25 @@ input:focus{border-color:#628aff;outline-offset:0;outline:1px solid #628aff}
 .selected-list{overflow-y:auto;max-height:149px;scrollbar-width:thin}
 #modal .empty{margin-top:17px}
 #modal .empty p{max-width:290px}
-.add{margin-top:15px;gap:20px}
+.drop-hint{display:flex;align-items:center;gap:9px}
+.drop-hint svg{color:#87acff}
+.drop-field{padding:16px 8px;border-radius:15px;border:1px dashed #5275be99;background:linear-gradient(115deg,#273e7729,#18234225)}
+.selected-list:not(:empty)+.drop-field{margin-top:12px}
+.drop-field .drop-hint{font-weight:500;justify-content:center;font-size:14px;color:#d4def2}
+.drop-field .drop-hint svg{width:18px;height:18px}
+.add{margin-top:12px;gap:24px;justify-content:center}
+.job [data-do=review]:hover{color:#ff979d;background:#ff444418;border-color:#ff797936}
+#remove-list{max-height:min(32vh,260px);overflow-y:auto;scrollbar-width:thin;margin-top:12px}
+.remove-entry,.select-all{display:flex;align-items:center;gap:10px;font-size:14px;padding:11px 9px;border-radius:11px;cursor:pointer}
+.remove-entry:hover,.select-all:hover{background:#ffffff08}
+.remove-entry:has(:checked){background:#ff63630c}
+.remove-entry svg{width:18px;height:18px;color:#94afff}
+.remove-entry small{white-space:nowrap;margin-left:auto}
+.select-all{margin-top:12px;color:#c5d5ff}
+#remove-options input{width:16px;height:16px;flex-shrink:0;cursor:pointer;margin:0;padding:0;accent-color:#5378ff}
 .pin{text-align:center;background:#121b3677;border:1px solid #5679ff36;border-radius:15px;color:#b0d6ff;font-size:37px;letter-spacing:.13em;font-weight:600;padding:14px;margin:19px 0 15px;font-variant-numeric:tabular-nums}
-#drop{z-index:8;border:3px dashed #568eff;border-radius:19px;background:#0e1535da;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;font-size:26px;pointer-events:none}
+#drop{z-index:8;inset:14px;border:2px dashed #729fff;border-radius:22px;background:radial-gradient(ellipse at 50% 160%,#215cf8ac,transparent 65%),#0a1028e8;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;font-size:26px;pointer-events:none}
+#drop p{font-size:16px;color:#bdd2ff}
 #drop svg{width:64px;height:64px;color:#8ab4ff}
 #toast{position:fixed;bottom:26px;left:50%;z-index:10;transform:translateX(-50%);border-radius:14px;padding:13px 20px;max-width:80%;overflow-wrap:anywhere;border:1px solid #ffffff1c;background:#282931;box-shadow:0 10px 40px #0008;font-size:14px}
 @media(min-height:900px){:root{--header:103px;--gap:26px}}

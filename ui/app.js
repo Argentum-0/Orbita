@@ -23,6 +23,7 @@ const glyphs={
  pc:['M5 3.5h14a3 3 0 0 1 3 3V15a3 3 0 0 1-3 3H5a3 3 0 0 1-3-3V6.5a3 3 0 0 1 3-3ZM8 21h8m-4-3v3','M9.8 14.6h4.4'],
  radio:['M10 12a2 2 0 1 0 4 0 2 2 0 1 0-4 0M6 9a6.7 6.7 0 0 0 1.2 7.7m9.6-9.4A6.7 6.7 0 0 1 18 15','M3.2 6.6A10.4 10.4 0 0 0 5.4 20m13.2-16a10.4 10.4 0 0 1 2.2 13.4'],
  plus:['M4.6 12h14.8M12 4.6v14.8'],
+ trash:['M3.5 6.5h17M9 6V4a1.5 1.5 0 0 1 1.5-1.5h3A1.5 1.5 0 0 1 15 4v2M5.5 7l1 12a2.5 2.5 0 0 0 2.5 2.3h6a2.5 2.5 0 0 0 2.5-2.3l1-12','M10 10.5v6.8m4-6.8v6.8'],
  next:['m9 6 5.4 5.4a.85.85 0 0 1 0 1.2L9 18'],
  open:['M13.5 3.5h7v7m-.4-6.6L11 13','M9 5H6a2.5 2.5 0 0 0-2.5 2.5V18A2.5 2.5 0 0 0 6 20.5h10.5A2.5 2.5 0 0 0 19 18v-3'],
  arrowUp:['M12 15V3m-5.5 5.5L12 3l5.5 5.5','M3.5 15.5v2a3 3 0 0 0 3 3h11a3 3 0 0 0 3-3v-2'],
@@ -73,6 +74,7 @@ function jobHTML(j){
  let tools='';
  if(done){
     if(j.state==='done'&&!j.sending)tools=ico('open','folder','Открыть папку',j.id);
+    tools+=ico('review','trash',j.state==='done'&&!j.sending?'Выбрать файлы для удаления':'Удалить запись из истории',j.id);
  }else{
     if(ver)tools=`<button class="soft" data-do="showCode" data-id="${j.id}">Код</button>`;
     else if(!err||j.sending)tools=err||j.paused?ico('resume',err?'refresh':'play',err?'Повторить':'Продолжить',j.id):ico('pause','pause','Приостановить',j.id);
@@ -133,10 +135,13 @@ function updateEditor(){
 }
 function compose(){
  modal('compose','Новая передача',`<div id="selection" class="selected-list"></div>
- <div class="row add"><button data-do="files" class="link">${icon('filePlus')}Файлы</button><button data-do="folder" class="link">${icon('folder')}Папка</button></div>
+ <div class="drop-field">
+   <div class="drop-hint">${icon('arrowUp')}${selection.length?'Перетащите сюда ещё файлы или папки':'Перетащите сюда файлы или папки'}</div>
+   <div class="row add"><button data-do="files" class="link">${icon('filePlus')}Файлы</button><button data-do="folder" class="link">${icon('folder')}Папка</button></div>
+ </div>
  <div class="field">Получатель</div><div class="peer-list"></div>
  <div class="actions"><button data-do="clear" class="soft">Отмена</button><button class="primary" data-do="send">${icon('send')}Отправить</button></div>`,'clear');
- put('#selection',selection.map((p,i)=>`<div class="entry"><span class="tile">${icon(p.dir?'folder':'file')}</span><div><strong class="trunc" title="${esc(p.name)}">${esc(p.name)}</strong><small>${p.dir?'Папка':bytes(p.size||0)}</small></div>${ico('unpick','x','Убрать из списка',i)}</div>`).join('')||'<p>Добавьте файлы или папку для отправки.</p>');
+ put('#selection',selection.map((p,i)=>`<div class="entry"><span class="tile">${icon(p.dir?'folder':'file')}</span><div><strong class="trunc" title="${esc(p.name)}">${esc(p.name)}</strong><small>${p.dir?'Папка':bytes(p.size||0)}</small></div>${ico('unpick','x','Убрать из списка',i)}</div>`).join(''));
  composePeers();
 }
 function composePeers(){
@@ -162,6 +167,33 @@ function probe(){
 }
 function confirmBox(title,body,action,id,button){
  modal('alert',title,`<p>${body}</p><div class="actions"><button class="soft" data-do="dismiss">Назад</button><button class="danger" data-do="${action}" data-id="${id}">${button}</button></div>`);
+}
+function reviewDeletion({id,count,files}){
+ const job=byId(id);
+ if(!job||!finished(job)||mode)return;
+ const many=files.length>1;
+ const list=files.map(f=>`<label class="remove-entry">
+   <input type="checkbox" value="${f.index}" ${many?'':'checked'}>${icon(f.dir?'folder':'file')}
+   <span class="trunc" title="${esc(f.name)}">${esc(f.name)}</span><small>${f.dir?'Папка':bytes(f.size)}</small></label>`).join('');
+ const body=files.length?`<p>Выбранные объекты будут безвозвратно удалены из папки приёма и из истории.</p>
+   <div class="hint trunc" title="${esc(job.folder)}">${esc(job.folder)}</div>
+   <div id="remove-options">${many?'<label class="select-all"><input id="select-all" type="checkbox">Выбрать все</label>':''}
+   <div id="remove-list">${list}</div></div>`:
+   `<p>Удалить «${esc(job.title)}» из истории? Файлы на компьютере останутся на месте.</p>`;
+ modal('remove',files.length?'Удаление из загрузок':'Удалить запись?',body+
+   `<div class="actions"><button class="soft" data-do="dismiss">Отмена</button>
+    <button class="danger" data-do="deleteHistory" data-id="${esc(id)}" data-count="${count}" ${many?'disabled':''}>Удалить</button></div>`);
+ if(!files.length)return;
+ const boxes=$$('#remove-list input');
+ const all=$('#select-all');
+ const button=$('[data-do=deleteHistory]');
+ $('#remove-options').onchange=ev=>{
+   if(ev.target===all)for(const box of boxes)box.checked=all.checked;
+   const n=boxes.filter(b=>b.checked).length;
+   if(all){all.checked=n===boxes.length;all.indeterminate=n>0&&n<boxes.length}
+   button.disabled=n===0;
+   button.textContent=n&&many?`Удалить (${n})`:'Удалить';
+ };
 }
 
 let hiddenCodes=new Set();
@@ -200,7 +232,14 @@ window.orbitaState=snap=>{
  }
 };
 window.orbitaEvent=e=>{
- if('drag' in e)$('#drop').hidden=!e.drag;
+ const accept=!mode||mode==='compose';
+ if('drag' in e)$('#drop').hidden=!e.drag||!accept;
+ if(e.dropped){
+   ipc('drop',{accept});
+   if(!accept)toast('Сначала закройте открытое окно');
+ }
+ if(e.review)reviewDeletion(e.review);
+ if(e.deleted){if(mode==='remove')dismiss();toast(e.files?'Удалено из загрузок и истории':'Запись удалена из истории')}
  if(e.closing)confirmBox('Закрыть Orbita?','Передачи прервутся. После запуска Orbita на обоих компьютерах нажмите «Продолжить» у отправителя.','exit','','Закрыть');
  if(e.avatar){editing.avatar=e.avatar;updateEditor()}
  if(e.inbox){editing.inbox=e.inbox;updateEditor()}
@@ -208,8 +247,7 @@ window.orbitaEvent=e=>{
  if(e.probed){closeModal();toast('Запрос отправлен. Проверьте список устройств.')}
  if(e.selected){
    selection=e.selected;
-   if(selection.length)compose();
-   else if(mode==='compose')dismiss();
+   if(selection.length||mode==='compose'&&!e.sent)compose();
  }
  if(e.sent){peer='';dismiss();go('home')}
  ipc('tick');
@@ -234,6 +272,8 @@ document.addEventListener('click',ev=>{
       clearTimeout(timer);timer=setTimeout(()=>{if(!data.peers.length)toast('Устройств пока нет. Проверьте сеть и разрешения Orbita в брандмауэре Windows.')},2600);break;
    case 'send':ipc('send',{id:peer});b.disabled=true;break;
    case 'clear':closeModal();break;
+   case 'deleteHistory':
+      ipc(a,{id,count:Number(b.dataset.count),selected:$$('#remove-list input:checked').map(i=>Number(i.value))});break;
    case 'unpick':ipc(a,{index:Number(id)});break;
    case 'showCode':if(byId(id))showCode(byId(id));break;
    case 'confirm':ipc('confirm',{id:verifyId,code:b.dataset.code});break;

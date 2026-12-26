@@ -105,8 +105,14 @@ fn transfer_pause_drop_reconnect_and_repeat() {
     consent(&a, &b, &id2);
     wait_for(&a, &id2, |j| j.state == "done");
     let dir2 = job(&b, &id2).folder;
-    assert_ne!(dir, dir2);
-    assert!(dir.exists() && dir2.exists());
+    assert_eq!(dir, base.join("incoming_B"));
+    assert_eq!(dir, dir2);
+    assert_eq!(fs::read(dir.join("hello (2).txt")).unwrap(), b"Orbita");
+    assert_eq!(
+        fs::read(dir.join("Фотографии (2)/2026/Архив.zip")).unwrap(),
+        content
+    );
+    assert_eq!(fs::read_dir(dir).unwrap().count(), 4);
     let saved: Db = load(&b.home.join("profile.json")).unwrap();
     assert_eq!(saved.jobs.len(), 2);
     assert!(saved.jobs.iter().all(|j| j.state == "done"));
@@ -393,7 +399,7 @@ fn changed_source_is_not_silently_sent() {
     consent(&a, &b, &id);
     let j = wait_for(&a, &id, |j| j.state == "error");
     assert!(j.message.contains("изменился"));
-    assert!(!job(&b, &id).folder.exists());
+    assert!(!job(&b, &id).folder.join("test.dat").exists());
     b.stop.store(true, Ordering::Relaxed);
 }
 
@@ -468,4 +474,101 @@ fn upgrade_respects_custom_inbox() {
         load::<Db>(&new.join("profile.json")).unwrap().profile.inbox,
         custom
     );
+}
+
+#[test]
+fn selected_downloads_deleted_without_touching_siblings_or_originals() {
+    let (a, b, base, key) = pair();
+    let folder = base.join("Данные");
+    let inbox = base.join("incoming_B");
+    fs::create_dir_all(folder.join("empty")).unwrap();
+    fs::create_dir_all(&inbox).unwrap();
+    fs::write(folder.join("a.txt"), b"alpha").unwrap();
+    fs::write(folder.join("b.txt"), b"beta").unwrap();
+    fs::write(inbox.join("notes.txt"), b"local").unwrap();
+    fs::write(base.join("notes.txt"), b"sender").unwrap();
+    let id = transfer::queue(&a, &key, vec![folder.clone(), base.join("notes.txt")]).unwrap();
+    consent(&a, &b, &id);
+    wait_for(&a, &id, |j| j.state == "done");
+    assert_eq!(job(&b, &id).folder, inbox);
+    assert!(b.delete_history(&id, 5, &[0]).is_err());
+    assert!(b.delete_history(&id, 5, &[99]).is_err());
+    assert!(a.delete_history(&id, 5, &[1]).is_err());
+    assert_eq!(
+        b.review(&id).unwrap()["review"]["files"][3]["name"],
+        "notes (2).txt"
+    );
+    fs::write(inbox.join("Данные/mine"), b"extra").unwrap();
+    b.delete_history(&id, 5, &[1, 4]).unwrap();
+    assert!(!inbox.join("Данные/a.txt").exists());
+    assert!(!inbox.join("notes (2).txt").exists());
+    assert!(inbox.join("Данные/b.txt").exists());
+    assert!(inbox.join("Данные/empty").is_dir());
+    assert_eq!(job(&b, &id).total, 4);
+    assert_eq!(job(&b, &id).count, 3);
+    b.stop.store(true, Ordering::Relaxed);
+    let restored = App::new(b.home.clone(), inbox.clone(), net::PORT).unwrap();
+    assert!(restored.delete_history(&id, 5, &[1, 2]).is_err());
+    restored.delete_history(&id, 3, &[1, 2]).unwrap();
+    assert!(restored.db.lock().unwrap().jobs.is_empty());
+    assert!(
+        load::<Db>(&b.home.join("profile.json"))
+            .unwrap()
+            .jobs
+            .is_empty()
+    );
+    assert_eq!(fs::read(inbox.join("notes.txt")).unwrap(), b"local");
+    assert_eq!(fs::read(inbox.join("Данные/mine")).unwrap(), b"extra");
+    assert!(!inbox.join("Данные/b.txt").exists());
+    assert!(!inbox.join("Данные/empty").exists());
+    assert!(!b.receipt_path(&id).exists());
+    a.delete_history(&id, 5, &[]).unwrap();
+    assert_eq!(fs::read(folder.join("a.txt")).unwrap(), b"alpha");
+    assert_eq!(fs::read(base.join("notes.txt")).unwrap(), b"sender");
+}
+
+#[test]
+fn deletion_refuses_replaced_files_and_handles_missing_files() {
+    let (a, b, base, key) = pair();
+    let source = base.join("one.txt");
+    fs::write(&source, b"first").unwrap();
+    let id = transfer::queue(&a, &key, vec![source]).unwrap();
+    consent(&a, &b, &id);
+    wait_for(&a, &id, |j| j.state == "done");
+    let one = job(&b, &id).folder.join("one.txt");
+    fs::rename(&one, base.join("moved")).unwrap();
+    fs::write(&one, b"other").unwrap();
+    assert!(b.delete_history(&id, 1, &[0]).is_err());
+    assert_eq!(fs::read(&one).unwrap(), b"other");
+    assert_eq!(job(&b, &id).count, 1);
+    fs::rename(&one, base.join("moved2")).unwrap();
+    b.delete_history(&id, 1, &[0]).unwrap();
+    assert!(b.db.lock().unwrap().jobs.is_empty());
+    b.stop.store(true, Ordering::Relaxed);
+}
+
+#[test]
+fn legacy_folder_is_scoped_to_its_history_entry() {
+    let base = test_home();
+    let id = random();
+    let inbox = base.join("Orbita");
+    let app = App::new(base.join("app"), inbox.clone(), net::PORT).unwrap();
+    let folder = inbox.join(format!("Orbita 2026-01-01 11-11-11 {}", &id[..8]));
+    fs::create_dir_all(&folder).unwrap();
+    fs::write(inbox.join("test.txt"), b"other").unwrap();
+    fs::write(folder.join("test.txt"), b"hello").unwrap();
+    app.db.lock().unwrap().jobs.push(Job {
+        id: id.clone(),
+        state: "done".into(),
+        count: 1,
+        total: 5,
+        folder: folder.clone(),
+        title: "test.txt".into(),
+        ..Default::default()
+    });
+    let row = app.review(&id).unwrap();
+    assert_eq!(row["review"]["files"][0]["name"], "test.txt");
+    app.delete_history(&id, 1, &[0]).unwrap();
+    assert!(!folder.exists());
+    assert_eq!(fs::read(inbox.join("test.txt")).unwrap(), b"other");
 }

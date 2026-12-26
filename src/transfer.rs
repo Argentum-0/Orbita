@@ -85,7 +85,7 @@ fn code(k: [u8; 8]) -> String {
 }
 // The v1 handshake must yield the same verification code on older peers.
 const LABEL: &[u8] = b"EXPORTER-Orbit-file-verification-v1";
-fn summary(items: &[Item]) -> String {
+pub(crate) fn summary(items: &[Item]) -> String {
     let roots = items.iter().filter(|i| !i.path.contains('/')).count();
     if roots > 1 {
         format!("{} и ещё {}", items[0].path, roots - 1)
@@ -480,11 +480,7 @@ fn receive_session(app: &App, id: &str, h: Hello, s: &mut net::Server) -> Result
                 return send(s, &Control::Busy);
             }
             let now = chrono::Local::now();
-            let folder = db.profile.inbox.join(format!(
-                "Orbita {} {}",
-                now.format("%Y-%m-%d %H-%M-%S"),
-                &id[..8]
-            ));
+            let folder = db.profile.inbox.clone();
             save(&app.job_path(id), &intent)?;
             db.jobs.push(Job {
                 id: id.into(),
@@ -494,6 +490,7 @@ fn receive_session(app: &App, id: &str, h: Hello, s: &mut net::Server) -> Result
                 count: h.count,
                 time: now.timestamp_millis(),
                 folder,
+                direct: true,
                 state: "waiting".into(),
                 ..Default::default()
             });
@@ -548,12 +545,41 @@ fn receive_data(
     {
         return Err(bad("Состав передачи не совпадает с заявленным"));
     }
-    let dest = app.db.lock().unwrap().job(id).folder.clone();
-    let inbox = dest.parent().ok_or_else(|| bad("Папка не выбрана"))?;
-    let root = partial_dir(&dest, id)?;
+    let (dest, direct) = {
+        let mut db = app.db.lock().unwrap();
+        let job = db.job(id);
+        (job.folder.clone(), job.direct)
+    };
+    // Keep the old partial directory for transfers started before 0.1.2.
+    let (inbox, root) = if direct {
+        (
+            dest.as_path(),
+            dest.join(format!(".orbita-{}.partial", &id[..32])),
+        )
+    } else {
+        (
+            dest.parent().ok_or_else(|| bad("Папка не выбрана"))?,
+            partial_dir(&dest, id)?,
+        )
+    };
     fs::create_dir_all(inbox).map_err(disk)?;
     files::verify_dir(inbox)?;
-    if dest.try_exists()? {
+    if direct && app.receipt_path(id).try_exists()? {
+        // A crash may have interrupted publication after some roots were moved.
+        send(
+            s,
+            &Control::Resume {
+                index: list.len(),
+                offset: 0,
+                tail: String::new(),
+            },
+        )?;
+        if !matches!(response(app, id, s)?, Control::Finish) || flags(app, id).0 {
+            return Err(bad("Подтверждение потеряно"));
+        }
+        return app.publish(id, &root, inbox, &list).map_err(disk);
+    }
+    if !direct && dest.try_exists()? {
         if root.try_exists()? {
             return Err(bad("Папка назначения уже существует"));
         }
@@ -678,6 +704,9 @@ fn receive_data(
     if flags(app, id).0 {
         send(s, &Control::Cancel)?;
         return Err(bad("Отменено"));
+    }
+    if direct {
+        return app.publish(id, &root, inbox, &list).map_err(disk);
     }
     if dest.try_exists()? {
         return Err(bad("Папка назначения занята"));

@@ -55,16 +55,30 @@ fn open_folder(path: &Path) -> io::Result<()> {
 #[derive(Default)]
 struct Editor {
     paths: Vec<PathBuf>,
+    pending_drop: Vec<PathBuf>,
     inbox: Option<PathBuf>,
     avatar: Option<String>,
 }
 impl Editor {
     fn append(&mut self, paths: Vec<PathBuf>) {
-        for path in paths {
-            if !self.paths.contains(&path) {
-                self.paths.push(path)
-            }
+        let mut seen: std::collections::HashSet<_> = self.paths.iter().cloned().collect();
+        self.paths
+            .extend(paths.into_iter().filter(|p| seen.insert(p.clone())));
+    }
+    // Tao sends one event per path, Wry sends a batch. Keep paths on the native
+    // side while the UI checks whether the current dialog accepts a drop.
+    fn stage_drop(&mut self, paths: Vec<PathBuf>) -> bool {
+        let first = self.pending_drop.is_empty();
+        self.pending_drop.extend(paths);
+        first && !self.pending_drop.is_empty()
+    }
+    fn finish_drop(&mut self, accept: bool) -> Option<Value> {
+        let paths = std::mem::take(&mut self.pending_drop);
+        if !accept || paths.is_empty() {
+            return None;
         }
+        self.append(paths);
+        Some(json!({"selected":self.selection()}))
     }
     fn selection(&self) -> Vec<Value> {
         self.paths.iter().map(|p|{
@@ -81,6 +95,15 @@ impl Editor {
         let action = text("action");
         let id = text("id");
         match action {
+            "drop" => return Ok(self.finish_drop(msg["accept"] == true)),
+            "review" => return app.review(id).map(Some),
+            "deleteHistory" => {
+                let count = msg["count"]
+                    .as_u64()
+                    .ok_or_else(|| io::Error::other("Не указана передача"))?;
+                let selected: Vec<usize> = serde_json::from_value(msg["selected"].clone())?;
+                return app.delete_history(id, count as usize, &selected).map(Some);
+            }
             "files" | "folder" => {
                 let picked = if action == "files" {
                     FileDialog::new()
@@ -234,7 +257,8 @@ pub fn run(app: Arc<App>, guard: File, check: bool) -> Result<(), Box<dyn std::e
         .with_min_inner_size(LogicalSize::new(740., 510.))
         .with_decorations(false)
         .with_undecorated_shadow(true)
-        .with_drag_and_drop(false)
+        // Initialize OLE before Wry registers drop targets on WebView2's child windows.
+        .with_drag_and_drop(true)
         .with_window_icon(Some(logo.clone()))
         .with_taskbar_icon(Some(logo))
         .build(&events)?;
@@ -283,33 +307,46 @@ pub fn run(app: Arc<App>, guard: File, check: bool) -> Result<(), Box<dyn std::e
     let mut editor = Editor::default();
     let mut previous = String::new();
     let mut attention = false;
+    let mut dragging = false;
     events.run(move |event, _, flow| {
         *flow = ControlFlow::Wait;
         let _keep = &guard;
         let emit = |v: Value| {
             let _ = view.evaluate_script(&format!("window.orbitaEvent({v})"));
         };
+        let event = match event {
+            Event::UserEvent(event) => event,
+            Event::WindowEvent { event, .. } => match event {
+                WindowEvent::CloseRequested => Ui::Cmd(json!({"action":"close"})),
+                WindowEvent::HoveredFile(_) => Ui::Drag(true),
+                WindowEvent::HoveredFileCancelled => Ui::Drag(false),
+                WindowEvent::DroppedFile(path) => Ui::Drop(vec![path]),
+                _ => return,
+            },
+            _ => return,
+        };
         let cmd = match event {
-            Event::WindowEvent {
-                event: WindowEvent::CloseRequested,
-                ..
-            } => json!({"action":"close"}),
-            Event::UserEvent(Ui::Timeout) => {
+            Ui::Timeout => {
                 trace("timeout");
                 *flow = ControlFlow::Exit;
                 return;
             }
-            Event::UserEvent(Ui::Cmd(m)) => m,
-            Event::UserEvent(Ui::Drag(enter)) => {
-                emit(json!({"drag":enter}));
+            Ui::Cmd(m) => m,
+            Ui::Drag(enter) => {
+                if dragging != enter {
+                    dragging = enter;
+                    emit(json!({"drag":enter}));
+                }
                 return;
             }
-            Event::UserEvent(Ui::Drop(paths)) => {
-                editor.append(paths);
-                emit(json!({"drag":false,"selected":editor.selection()}));
+            Ui::Drop(paths) => {
+                let was_dragging = std::mem::take(&mut dragging);
+                let ready = editor.stage_drop(paths);
+                if ready || was_dragging {
+                    emit(json!({"drag":false,"dropped":ready}));
+                }
                 return;
             }
-            _ => return,
         };
         match cmd["action"].as_str().unwrap_or("") {
             "min" => window.set_minimized(true),
@@ -370,4 +407,23 @@ pub fn run(app: Arc<App>, guard: File, check: bool) -> Result<(), Box<dyn std::e
             },
         }
     })
+}
+
+#[test]
+fn native_drop_batches_keep_the_picker_selection() {
+    let mut e = Editor::default();
+    let dir = PathBuf::from("src");
+    let file = PathBuf::from("Cargo.toml");
+    e.append(vec![file.clone()]);
+    assert!(e.stage_drop(vec![dir.clone()]));
+    assert!(!e.stage_drop(vec![file.clone(), dir]));
+    let result = e.finish_drop(true).unwrap();
+    let items = result["selected"].as_array().unwrap();
+    assert_eq!(items.len(), 2);
+    assert_eq!(items[0]["name"], "Cargo.toml");
+    assert_eq!(items[1]["dir"], true);
+    assert!(e.stage_drop(vec![PathBuf::from("ui")]));
+    assert!(e.finish_drop(false).is_none());
+    assert!(e.finish_drop(true).is_none());
+    assert_eq!(e.paths.len(), 2);
 }
