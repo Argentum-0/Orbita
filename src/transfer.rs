@@ -136,7 +136,15 @@ fn set_result(app: &App, id: &str, result: &Result<()>) {
     }
 }
 
+#[cfg(windows)]
 pub fn queue(app: &Arc<App>, key: &str, sources: Vec<PathBuf>) -> Result<String> {
+    queue_package(app, key, files::collect(sources)?)
+}
+
+pub fn queue_package(app: &Arc<App>, key: &str, package: Package) -> Result<String> {
+    if package.items.len() != package.sources.len() {
+        return Err(bad("Неполный список файлов"));
+    }
     let peer = app
         .peers
         .lock()
@@ -146,7 +154,6 @@ pub fn queue(app: &Arc<App>, key: &str, sources: Vec<PathBuf>) -> Result<String>
         .ok_or_else(|| bad("Устройство больше не в сети"))?;
     let token = random();
     let id = hash(token.as_bytes());
-    let package = files::collect(sources)?;
     let total = files::validate(&package.items)?;
     let j = Job {
         id: id.clone(),
@@ -504,6 +511,7 @@ fn receive_session(app: &App, id: &str, h: Hello, s: &mut net::Server) -> Result
     send(s, &Control::Complete)
 }
 
+#[cfg(windows)]
 pub(crate) fn partial_dir(dest: &Path, id: &str) -> Result<PathBuf> {
     let inbox = dest.parent().ok_or_else(|| bad("Папка не выбрана"))?;
     let legacy = dest
@@ -545,27 +553,8 @@ fn receive_data(
     {
         return Err(bad("Состав передачи не совпадает с заявленным"));
     }
-    let (dest, direct) = {
-        let mut db = app.db.lock().unwrap();
-        let job = db.job(id);
-        (job.folder.clone(), job.direct)
-    };
-    // Keep the old partial directory for transfers started before 0.1.2.
-    let (inbox, root) = if direct {
-        (
-            dest.as_path(),
-            dest.join(format!(".orbita-{}.partial", &id[..32])),
-        )
-    } else {
-        (
-            dest.parent().ok_or_else(|| bad("Папка не выбрана"))?,
-            partial_dir(&dest, id)?,
-        )
-    };
-    fs::create_dir_all(inbox).map_err(disk)?;
-    files::verify_dir(inbox)?;
-    if direct && app.receipt_path(id).try_exists()? {
-        // A crash may have interrupted publication after some roots were moved.
+    let destination = destination::Destination::prepare(app, id, &list).map_err(disk)?;
+    if destination.finalizing() {
         send(
             s,
             &Control::Resume {
@@ -577,61 +566,23 @@ fn receive_data(
         if !matches!(response(app, id, s)?, Control::Finish) || flags(app, id).0 {
             return Err(bad("Подтверждение потеряно"));
         }
-        return app.publish(id, &root, inbox, &list).map_err(disk);
+        return destination.publish(app, id, &list).map_err(disk);
     }
-    if !direct && dest.try_exists()? {
-        if root.try_exists()? {
-            return Err(bad("Папка назначения уже существует"));
-        }
-        // Recovery after an interruption between the final rename and updating history.
-        if list.iter().all(|i| {
-            files::target(&dest, &i.path)
-                .and_then(fs::symlink_metadata)
-                .is_ok_and(|m| {
-                    files::check_link(&m).is_ok()
-                        && m.is_dir() == i.dir
-                        && (i.dir || m.len() == i.size)
-                })
-        }) {
-            send(
-                s,
-                &Control::Resume {
-                    index: list.len(),
-                    offset: 0,
-                    tail: String::new(),
-                },
-            )?;
-            return if matches!(response(app, id, s)?, Control::Finish) {
-                Ok(())
-            } else {
-                Err(bad("Подтверждение потеряно"))
-            };
-        }
-        return Err(bad("Папка назначения уже существует"));
-    }
-    if !root.try_exists()? {
-        fs::create_dir(&root).map_err(disk)?;
-    }
-    files::verify_dir(&root)?;
     app.change(id, |j| j.current = "Проверка папки приёма".into());
     let mut index = list.len();
     let mut offset = 0;
     let mut tail = String::new();
     let mut done = 0;
     for (i, item) in list.iter().enumerate() {
-        let path = files::target(&root, &item.path)?;
         if item.dir {
-            if !path.try_exists()? {
-                fs::create_dir(&path).map_err(disk)?
-            }
-            files::verify_dir(&path)?;
+            destination.directory(item).map_err(disk)?;
         } else if item.size == 0 {
-            let f = files::open_dest(&root, &item.path).map_err(disk)?;
+            let f = destination.open(item).map_err(disk)?;
             if f.metadata()?.len() != 0 {
                 return Err(bad("Временная папка изменилась"));
             }
         } else if index == list.len() {
-            let mut f = files::open_dest(&root, &item.path).map_err(disk)?;
+            let mut f = destination.open(item).map_err(disk)?;
             let len = f.metadata()?.len();
             if len > item.size {
                 return Err(bad("Промежуточный файл изменён"));
@@ -646,7 +597,7 @@ fn receive_data(
             }
         }
     }
-    if fs2::available_space(&root).map_err(disk)? < h.total - done {
+    if destination.available_space().map_err(disk)? < h.total - done {
         return Err(bad("Недостаточно свободного места для приёма"));
     }
     send(
@@ -664,7 +615,7 @@ fn receive_data(
             continue;
         }
         app.change(id, |j| j.current = item.path.clone());
-        let mut f = files::open_dest(&root, &item.path).map_err(disk)?;
+        let mut f = destination.open(item).map_err(disk)?;
         let mut pos = if i == index { offset } else { 0 };
         use std::io::{Seek, SeekFrom};
         if f.seek(SeekFrom::End(0))? != pos {
@@ -705,12 +656,5 @@ fn receive_data(
         send(s, &Control::Cancel)?;
         return Err(bad("Отменено"));
     }
-    if direct {
-        return app.publish(id, &root, inbox, &list).map_err(disk);
-    }
-    if dest.try_exists()? {
-        return Err(bad("Папка назначения занята"));
-    }
-    fs::rename(&root, &dest).map_err(disk)?;
-    Ok(())
+    destination.publish(app, id, &list).map_err(disk)
 }

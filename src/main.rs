@@ -11,6 +11,7 @@ use std::{
     thread,
     time::Duration,
 };
+mod destination;
 mod files;
 mod inbox;
 mod net;

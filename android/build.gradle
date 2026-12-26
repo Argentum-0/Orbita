@@ -1,0 +1,92 @@
+plugins {
+    id 'com.android.application' version '8.7.3'
+    id 'org.jetbrains.kotlin.android' version '2.0.21'
+    id 'org.jetbrains.kotlin.plugin.compose' version '2.0.21'
+}
+
+android {
+    namespace 'app.orbita.lan'
+    compileSdk 34
+    buildToolsVersion '36.0.0'
+    ndkVersion '27.2.12479018'
+
+    defaultConfig {
+        applicationId 'app.orbita.lan'
+        minSdk 26
+        targetSdk 34
+        ndk { abiFilters 'arm64-v8a', 'armeabi-v7a', 'x86_64' }
+        versionCode 1
+        versionName '0.2.0'
+    }
+    buildFeatures { compose true }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    kotlinOptions { jvmTarget = '17' }
+    sourceSets.main.jniLibs.srcDir layout.buildDirectory.dir('rust-libs')
+    sourceSets.main.assets.srcDir layout.buildDirectory.dir('art')
+    if (System.getenv('ORBITA_KEYSTORE')) {
+        signingConfigs {
+            release {
+                storeFile file(System.getenv('ORBITA_KEYSTORE'))
+                storePassword System.getenv('ORBITA_KEY_PASSWORD')
+                keyAlias 'orbita'
+                keyPassword System.getenv('ORBITA_KEY_PASSWORD')
+            }
+        }
+        buildTypes.release.signingConfig signingConfigs.release
+    }
+}
+
+dependencies {
+    implementation platform('androidx.compose:compose-bom:2024.09.03')
+    implementation 'androidx.activity:activity-compose:1.9.3'
+    implementation 'androidx.compose.material3:material3'
+    implementation 'androidx.compose.material:material-icons-core'
+    implementation 'androidx.compose.ui:ui'
+    implementation 'androidx.compose.foundation:foundation'
+    implementation 'androidx.core:core-ktx:1.13.1'
+    implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0'
+}
+
+def abis = ['arm64-v8a':'aarch64-linux-android', 'armeabi-v7a':'armv7-linux-androideabi', 'x86_64':'x86_64-linux-android']
+def ndk = System.getenv('ANDROID_NDK_HOME') ?: android.ndkDirectory
+def host = System.getProperty('os.name').toLowerCase()
+def platform = host.contains('windows') ? 'windows-x86_64' : host.contains('mac') ? 'darwin-x86_64' : 'linux-x86_64'
+def tool = { name -> new File(ndk, "toolchains/llvm/prebuilt/$platform/bin/$name" + (host.contains('windows') ? '.exe' : '')).absolutePath }
+def cargoTarget = System.getenv('CARGO_TARGET_DIR') ?: layout.buildDirectory.dir('rust-target').get().asFile.absolutePath
+def nativeBuild = tasks.register('buildRust') {
+    inputs.files(fileTree('native') { include '*.toml','*.lock','src/**' }, fileTree('../src') { include '*.rs' })
+    outputs.dir(layout.buildDirectory.dir('rust-libs'))
+    doLast {
+        abis.each { abi, target ->
+            def key = target.replace('-', '_')
+            def triple = (target == 'armv7-linux-androideabi' ? 'armv7a-linux-androideabi' : target) + '26'
+            exec {
+                workingDir 'native'
+                environment 'CARGO_TARGET_DIR', cargoTarget
+                environment "CC_$key", tool('clang')
+                environment "CFLAGS_$key", "--target=$triple"
+                environment "AR_$key", tool('llvm-ar')
+                environment "CARGO_TARGET_${key.toUpperCase(Locale.ROOT)}_LINKER", tool('clang')
+                def arch = target.split('-')[0].replace('armv7','arm')
+                def rustFlags = ["-Clink-arg=--target=$triple", '-Clink-arg=-Wl,-z,max-page-size=16384',
+                    "-Lnative=$ndk/toolchains/llvm/prebuilt/$platform/lib/clang/18/lib/linux/$arch",
+                    "--remap-path-prefix=${rootDir.parent}=/orbita", "--remap-path-prefix=${System.getenv('CARGO_HOME') ?: System.getProperty('user.home')}=/rust"]
+                if (System.getenv('ORBITA_SYSROOT')) rustFlags.add("--sysroot=${System.getenv('ORBITA_SYSROOT')}")
+                environment 'CARGO_ENCODED_RUSTFLAGS', rustFlags.join('\u001f')
+                commandLine 'cargo','build','--release','--locked','--target',target
+            }
+            copy {
+                from "$cargoTarget/$target/release/liborbita.so"
+                into layout.buildDirectory.dir("rust-libs/$abi")
+            }
+        }
+    }
+}
+def art = tasks.register('copyArt', Copy) {
+    from '../ui/orbita.png'
+    into layout.buildDirectory.dir('art')
+}
+tasks.named('preBuild').configure { dependsOn nativeBuild, art }

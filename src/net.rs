@@ -94,7 +94,9 @@ pub fn listen(app: Arc<App>, listener: TcpListener) -> io::Result<()> {
         while !app.stop.load(Ordering::Relaxed) {
             match listener.accept() {
                 Ok((socket, SocketAddr::V4(addr)))
-                    if local(*addr.ip()) && app.sessions.load(Ordering::Relaxed) < 12 =>
+                    if app.online.load(Ordering::Relaxed)
+                        && local(*addr.ip())
+                        && app.sessions.load(Ordering::Relaxed) < 12 =>
                 {
                     let app = app.clone();
                     app.sessions.fetch_add(1, Ordering::Relaxed);
@@ -213,6 +215,10 @@ pub fn discover(app: Arc<App>, socket: UdpSocket) -> io::Result<()> {
         let mut buf = [0u8; 16384];
         let mut manual = None::<(Ipv4Addr, Instant)>;
         while !app.stop.load(Ordering::Relaxed) {
+            if !app.online.load(Ordering::Relaxed) {
+                thread::sleep(Duration::from_millis(400));
+                continue;
+            }
             let update = app.refresh.swap(false, Ordering::Relaxed);
             if update || last.is_none_or(|t| t.elapsed().as_secs() >= 3) {
                 let current = if loopback { vec![] } else { interfaces() };

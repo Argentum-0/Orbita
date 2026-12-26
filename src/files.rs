@@ -1,6 +1,7 @@
 use crate::*;
 use std::collections::HashSet;
 use std::io::{Seek, SeekFrom};
+#[cfg(windows)]
 use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
 
 pub const BLOCK: usize = 1024 * 1024;
@@ -84,6 +85,7 @@ pub fn validate(list: &[Item]) -> io::Result<u64> {
     Ok(total)
 }
 
+#[cfg(windows)]
 pub fn check_link(m: &fs::Metadata) -> io::Result<()> {
     if m.file_attributes() & 0x400 != 0 {
         Err(invalid(
@@ -94,6 +96,7 @@ pub fn check_link(m: &fs::Metadata) -> io::Result<()> {
     }
 }
 
+#[cfg(windows)]
 pub fn collect(paths: Vec<PathBuf>) -> io::Result<Package> {
     let mut package = Package {
         items: vec![],
@@ -144,6 +147,7 @@ pub fn collect(paths: Vec<PathBuf>) -> io::Result<Package> {
     Ok(package)
 }
 
+#[cfg(windows)]
 pub fn open_source(path: &Path, item: &Item) -> io::Result<File> {
     check_link(&fs::symlink_metadata(path)?)?;
     let f = fs::OpenOptions::new().read(true).share_mode(1).open(path)?;
@@ -156,6 +160,7 @@ pub fn open_source(path: &Path, item: &Item) -> io::Result<File> {
 
 // All incoming paths are relative to a private per-transfer directory. Check each
 // ancestor again when resuming. Never follow junctions or reuse files with hard links.
+#[cfg(windows)]
 pub fn verify_dir(path: &Path) -> io::Result<()> {
     let m = fs::symlink_metadata(path)?;
     check_link(&m)?;
@@ -164,6 +169,7 @@ pub fn verify_dir(path: &Path) -> io::Result<()> {
     }
     Ok(())
 }
+#[cfg(windows)]
 pub fn target(root: &Path, rel: &str) -> io::Result<PathBuf> {
     verify_dir(root)?;
     let mut path = root.to_path_buf();
@@ -180,6 +186,7 @@ pub fn target(root: &Path, rel: &str) -> io::Result<PathBuf> {
     Ok(path)
 }
 
+#[cfg(windows)]
 pub fn open_dest(root: &Path, rel: &str) -> io::Result<File> {
     use std::{mem::zeroed, os::windows::io::AsRawHandle};
     use windows_sys::Win32::Storage::FileSystem::{
@@ -213,6 +220,7 @@ pub fn tail_hash(file: &mut File, offset: u64) -> io::Result<String> {
     Ok(hash(&buf))
 }
 
+#[cfg(windows)]
 pub fn avatar(path: &Path) -> io::Result<String> {
     use image::{ImageReader, Limits, codecs::jpeg::JpegEncoder, imageops::FilterType};
     let mut reader = ImageReader::open(path)?.with_guessed_format()?;
@@ -231,3 +239,6 @@ pub fn avatar(path: &Path) -> io::Result<String> {
         .map_err(io::Error::other)?;
     Ok(BASE64.encode(bytes))
 }
+
+#[cfg(target_os = "android")]
+pub use crate::destination::open_source;

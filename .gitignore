@@ -16,3 +16,15 @@
 device.json
 profile.json
 *.partial/
+/android/.gradle/
+/android/.kotlin/
+/android/.idea/
+/android/build/
+/android/native/target/
+/android/local.properties
+*.apk
+*.idsig
+*.jks
+*.keystore
+*.p12
+*.dpapi

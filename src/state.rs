@@ -107,7 +107,9 @@ pub struct App {
     pub peers: Mutex<HashMap<String, Peer>>,
     pub identity: net::Identity,
     pub active: Mutex<HashSet<String>>,
+    #[cfg(windows)]
     pub publishing: Mutex<()>,
+    pub online: AtomicBool,
     pub notice: Mutex<String>,
     pub port: u16,
     pub ips: Mutex<Vec<String>>,
@@ -144,6 +146,7 @@ pub fn load<T: serde::de::DeserializeOwned>(path: &Path) -> io::Result<T> {
 
 // Import once, while both the app lock and the old TCP port are held.
 // Commit profile.json last so that a failed import can be retried safely.
+#[cfg(windows)]
 pub fn import_previous_profile(
     old: &Path,
     home: &Path,
@@ -239,7 +242,9 @@ impl App {
             peers: Mutex::default(),
             identity,
             active: Mutex::default(),
+            #[cfg(windows)]
             publishing: Mutex::default(),
+            online: AtomicBool::new(true),
             notice: Mutex::default(),
             port,
             ips: Mutex::default(),
