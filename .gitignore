@@ -5,7 +5,8 @@
 !/checks/visual.cjs
 !/checks/icon.cjs
 !/checks/package.py
-/Orbit-*.zip
+/Orbita-*.zip
+/Orbita.exe
 /dist/
 /node_modules/
 .env

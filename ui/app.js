@@ -5,25 +5,34 @@ const $=s=>document.querySelector(s);
 const $$=s=>[...document.querySelectorAll(s)];
 const ipc=(action,p={})=>window.ipc?.postMessage(JSON.stringify({action,...p}));
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+// Each control has one outline and, when needed, a secondary detail.
 const glyphs={
- arrows:'M3 7h17m-5-5 5 5-5 5M21 17H4l5-5m-5 5 5 5',
- clock:'M3 11a9 9 0 1 1 2.4 7.1M3 5v6h6m3-4v5l3 2',
- gear:'M9.6 3.9 10.1 2h3.8l.5 1.9 2 .86 1.78-.9 2.7 2.7-.98 1.82.85 2 2 .47v3.55l-2 .55-.85 1.99.98 1.8-2.7 2.71-1.78-.93-2 .81-.5 1.8h-3.8l-.5-1.8-2-.81-1.78.93-2.7-2.71.98-1.8-.85-1.99-2-.55v-3.55l2-.47.85-2-.98-1.82 2.7-2.7 1.78.9 2-.86ZM15.6 12.5a3.6 3.6 0 1 1-7.2 0 3.6 3.6 0 1 1 7.2 0',
- minus:'M4 12h16',square:'M4 4h16v16H4Z',restore:'M8 7V3h13v13h-4M3 7h14v14H3Z',x:'M5 5l14 14M5 19 19 5',
- filePlus:'M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zm0 0v6h6M9 15h6m-3-3v6',
- file:'M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zm0 0v6h6M8 13h8M8 17h5',
- folder:'M2 7V6a2 2 0 0 1 2-2h5l2.7 3H20a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2zm.3 3h19.4',
- pen:'m14 5 5 5m-3-7a2.1 2.1 0 0 1 3 0l2 2a2.1 2.1 0 0 1 0 3L9 20l-7 2 2-7Z',
- lock:'M5 12q0-2 2-2h10q2 0 2 2v7q0 2-2 2H7q-2 0-2-2zm3-2V7a4 4 0 1 1 8 0v3M12 14v3',
- refresh:'M20 9A8.4 8.4 0 0 0 5 6m15-3v6h-6M4 15a8.4 8.4 0 0 0 15 3M4 21v-6h6',
- pc:'M2 5q0-2 2-2h16q2 0 2 2v11q0 2-2 2H4q-2 0-2-2zm10 13v3m-5 0h10',
- radio:'M9 12a3 3 0 1 0 6 0 3 3 0 1 0-6 0M6.7 6.7a7.5 7.5 0 0 0 0 10.6m10.6-10.6a7.5 7.5 0 0 1 0 10.6M4 4a11 11 0 0 0 0 16M20 4a11 11 0 0 1 0 16',
- plus:'M4 12h16M12 4v16', next:'m9 5 7 7-7 7',open:'M5 19 19 5M6 5h13v13',
- arrowUp:'M12 21V3M4 11l8-8 8 8',arrowDown:'M12 3v18M4 13l8 8 8-8',
- play:'m6 4 13 8-13 8Z',pause:'M8 5v14m8-14v14',check:'m4 12 5 5L20 6',
- send:'M21 3 3 10l8 3 3 8zm0 0L11 13'
+ arrows:['M3 9h15a2 2 0 0 0 2-2L16 3m4 4-4 4','M21 15H6a2 2 0 0 0-2 2l4 4m-4-4 4-4'],
+ clock:['M3.3 8.5a9.3 9.3 0 1 1-.2 6.5M3 3.8v5.3h5.3','M12 6.8v5.4l3.8 2.2'],
+ gear:['M4.6 7.6 6 5.3l2.2.3 1.5-.9.8-2.1h3l.8 2.1 1.5.9 2.2-.3 1.5 2.4-.9 2.1.3 1.6 1.8 1.5-.6 2.8-2.3.8-1 1.3.1 2.3-2.7 1.2-1.6-1.5h-1.2l-1.6 1.5-2.7-1.2.1-2.3-1-1.3-2.3-.8-.6-2.8 1.8-1.5.3-1.6Z','M15.3 12a3.3 3.3 0 1 1-6.6 0 3.3 3.3 0 1 1 6.6 0'],
+ minus:['M4.8 12.5h14.4'],
+ square:['M6 4.5h12a1.5 1.5 0 0 1 1.5 1.5v12a1.5 1.5 0 0 1-1.5 1.5H6A1.5 1.5 0 0 1 4.5 18V6A1.5 1.5 0 0 1 6 4.5Z'],
+ restore:['M8 5a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2M5 8h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2Z'],
+ x:['M5.7 5.7 18.3 18.3M5.7 18.3 18.3 5.7'],
+ filePlus:['M12 21H7a3 3 0 0 1-3-3V5a3 3 0 0 1 3-3h6.2L20 8.8V12m-7-9v4a2 2 0 0 0 2 2h4','M14 17.5h8m-4-4v8'],
+ file:['M7 2.5h6.5L20 9v9.5a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3v-13a3 3 0 0 1 3-3ZM13 3v4a2 2 0 0 0 2 2h4','M8 13h8m-8 4h5'],
+ folder:['M2 12V6.8A2.8 2.8 0 0 1 4.8 4h4.5l2.5 2.8H19a3 3 0 0 1 3 3v7.4a3 3 0 0 1-3 3H5a3 3 0 0 1-3-3Z','M2.2 12h6.5q1 0 1.8-.9l1.2-1.2H22'],
+ pen:['m14.8 4.2 5 5M3 21l1.1-5.3L16.6 3.2a2.1 2.1 0 0 1 3 0l1.2 1.2a2.1 2.1 0 0 1 0 3L8.3 19.9Z','M13 21h8'],
+ lock:['M7.5 10V7a4.5 4.5 0 0 1 9 0v3M7 10h10a3 3 0 0 1 3 3v5a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3v-5a3 3 0 0 1 3-3Z','M12 14.5v2.3'],
+ refresh:['M3.6 9a9 9 0 0 1 15-3l1.6 1.8m0-5v5h-5','M20.4 15a9 9 0 0 1-15 3l-1.6-1.8m0 5v-5h5'],
+ pc:['M5 3.5h14a3 3 0 0 1 3 3V15a3 3 0 0 1-3 3H5a3 3 0 0 1-3-3V6.5a3 3 0 0 1 3-3ZM8 21h8m-4-3v3','M9.8 14.6h4.4'],
+ radio:['M10 12a2 2 0 1 0 4 0 2 2 0 1 0-4 0M6 9a6.7 6.7 0 0 0 1.2 7.7m9.6-9.4A6.7 6.7 0 0 1 18 15','M3.2 6.6A10.4 10.4 0 0 0 5.4 20m13.2-16a10.4 10.4 0 0 1 2.2 13.4'],
+ plus:['M4.6 12h14.8M12 4.6v14.8'],
+ next:['m9 6 5.4 5.4a.85.85 0 0 1 0 1.2L9 18'],
+ open:['M13.5 3.5h7v7m-.4-6.6L11 13','M9 5H6a2.5 2.5 0 0 0-2.5 2.5V18A2.5 2.5 0 0 0 6 20.5h10.5A2.5 2.5 0 0 0 19 18v-3'],
+ arrowUp:['M12 15V3m-5.5 5.5L12 3l5.5 5.5','M3.5 15.5v2a3 3 0 0 0 3 3h11a3 3 0 0 0 3-3v-2'],
+ arrowDown:['M12 3v12m-5.5-5.5L12 15l5.5-5.5','M3.5 15.5v2a3 3 0 0 0 3 3h11a3 3 0 0 0 3-3v-2'],
+ play:['M6.5 5.1a1.4 1.4 0 0 1 2.1-1.2l11 6.9a1.4 1.4 0 0 1 0 2.4l-11 6.9a1.4 1.4 0 0 1-2.1-1.2Z'],
+ pause:['M6 5a1 1 0 0 1 1-1h1.5a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1ZM14.5 5a1 1 0 0 1 1-1H17a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-1.5a1 1 0 0 1-1-1Z'],
+ check:['m3.8 12.2 5.1 5a1 1 0 0 0 1.4 0l10-10.4'],
+ send:['m3.1 9.7 16.7-6.9a1.1 1.1 0 0 1 1.4 1.4l-6.9 16.7a1 1 0 0 1-1.9-.1l-2.3-6.9-6.9-2.3a1 1 0 0 1-.1-1.9Z','m10.1 13.9 7-7']
 };
-const icon=k=>`<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="${glyphs[k]}"/></svg>`;
+const icon=k=>`<svg aria-hidden="true" class="glyph glyph-${k}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="${glyphs[k][0]}"/>${glyphs[k][1]?`<path class="detail" d="${glyphs[k][1]}"/>`:''}</svg>`;
 for(const e of $$('[data-icon]'))e.outerHTML=icon(e.dataset.icon);
 const colors=['blue','violet','mint','sun','rose','ice'];
 function avatar(id){
@@ -50,7 +59,7 @@ const byId=id=>data.jobs.find(j=>j.id===id);
 const toast=msg=>{clearTimeout(toastTimer);$('#toast').textContent=msg;$('#toast').hidden=false;toastTimer=setTimeout(()=>$('#toast').hidden=true,4600)};
 const empty=(k,title,sub)=>`<div class="empty"><div class="radar">${icon(k)}<span></span></div><strong>${title}</strong><p>${sub}</p></div>`;
 const isOnline=()=>data.ips.length>0;
-const noPeers=()=>empty('radio',isOnline()?'Поиск устройств…':'Нет подключения',isOnline()?'Запустите Orbit на втором ПК в той же сети':'Подключитесь к домашней сети по Wi-Fi или кабелю');
+const noPeers=()=>empty('radio',isOnline()?'Поиск устройств…':'Нет подключения',isOnline()?'Откройте Orbita на втором ПК в этой сети':'Подключитесь к домашней сети по Wi-Fi или кабелю');
 function peerList(pick){
  return data.peers.map(p=>`<button class="entry ${pick&&peer===p.id?'picked':''}" data-do="peer" data-id="${esc(p.id)}">${avatar(p.avatar)}<div><strong class="trunc">${esc(p.name)}</strong><small>${esc(p.ip)}</small></div>${icon(pick&&peer===p.id?'check':'next')}</button>`).join('');
 }
@@ -80,6 +89,7 @@ function jobHTML(j){
 function render(){
  const active=data.jobs.filter(j=>!finished(j));
  $('#badge').hidden=!active.length;
+ $('[data-do="max"]').title=data.maximized?'Восстановить':'Развернуть';
  $('#status').textContent=isOnline()?'Локальная сеть':'Сеть недоступна';
  $('.online').classList.toggle('offline',!isOnline());
  $('#count').textContent=data.peers.length;
@@ -91,7 +101,7 @@ function render(){
  put('#active',(data.busy?'<div class="panel">Подготовка файлов…</div>':'')+active.map(jobHTML).join(''));
  if(page==='history'){
    const shown=data.jobs.filter(j=>finished(j)&&(filter==='all'||j.sending===(filter==='out')));
-   put('#archive',shown.length?shown.map(jobHTML).join(''):empty('clock','Здесь пока пусто','Завершённые и отменённые передачи появятся в истории'));
+   put('#archive',shown.length?shown.map(jobHTML).join(''):empty('clock','Передач пока нет','Здесь появятся завершённые и отменённые передачи'));
  }
 }
 function go(where){
@@ -110,7 +120,7 @@ function settings(){
  <label class="field" for="nickname">Имя компьютера</label>
  <input id="nickname" maxlength="32" value="${esc(data.me.name)}" placeholder="Например, Ноутбук" autocomplete="off" spellcheck="false">
  <div class="field">Папка приёма</div><button class="entry soft" data-do="location">${icon('folder')}<span class="grow trunc" id="location"></span>${icon('next')}</button>
- <div class="hint">Имя и аватар видны другим устройствам в локальной сети. Для передачи нужно подтверждение обоих участников.</div>
+ <div class="hint">Другие пользователи Orbita в этой сети видят ваше имя и аватар. Передачу нужно подтвердить на обоих ПК.</div>
  <div class="actions"><button class="soft" data-do="dismiss">Отмена</button><button class="primary" data-do="save">Сохранить</button></div>`);
  updateEditor();
 }
@@ -132,22 +142,22 @@ function compose(){
 function composePeers(){
  if(!data.peers.some(p=>p.id===peer))peer='';
  if(!peer&&data.peers.length===1)peer=data.peers[0].id;
- put('.peer-list',data.peers.length?peerList(true):noPeers()+'<button class="link" data-do="probe">Добавить по IP</button>');
+ put('.peer-list',data.peers.length?peerList(true):noPeers()+'<button class="link" data-do="probe">Найти по IP</button>');
  $('[data-do=send]').disabled=!selection.length||!peer||data.busy;
 }
 function showCode(j){
  verifyId=j.id;
  modal('verify',j.sending?'Сверьте код':'Входящая передача',`
  <div class="entry"><span class="tile">${icon(j.sending?'arrowUp':'arrowDown')}</span><div><strong class="trunc">${esc(j.peer)}</strong><small title="${esc(j.title)}" class="trunc">${esc(j.title)}</small></div></div>
- <p>Всего объектов — ${j.count}. Объём — ${bytes(j.total)}.</p>
+ <p>Объектов в передаче — ${j.count} · ${bytes(j.total)}</p>
  <div class="pin">${esc(j.code.slice(0,3))} ${esc(j.code.slice(3))}</div>
- <p>Проверьте, что на обоих экранах один и тот же код. Если цифры отличаются, отклоните передачу.</p>
+ <p>Сравните коды на двух экранах. Если хотя бы одна цифра отличается, отклоните передачу.</p>
  ${j.sending?'':`<div class="hint trunc" title="${esc(j.folder)}">Сохранить в ${esc(j.folder)}</div>`}
  <div class="actions"><button class="soft" data-do="decline">Отклонить</button>
- <button class="primary" data-do="confirm" data-code="${esc(j.code)}" ${j.consent?'disabled':''}>${j.consent?'Ждём второй ПК…':j.sending?'Код совпадает':'Принять'}</button></div>`);
+ <button class="primary" data-do="confirm" data-code="${esc(j.code)}" ${j.consent?'disabled':''}>${j.consent?'Ждём ответа…':j.sending?'Код совпадает':'Принять'}</button></div>`);
 }
 function probe(){
- modal('probe','Добавить по IP',`<p>Введите адрес из раздела «Этот компьютер» на другом устройстве.</p><label for="ip" class="field">Локальный IPv4-адрес</label><input id="ip" placeholder="192.168.1.15" maxlength="15" autocomplete="off"><div class="actions"><button data-do="dismiss" class="soft">Отмена</button><button class="primary" data-do="search">Найти устройство</button></div>`);
+ modal('probe','Найти по IP',`<p>Введите адрес из раздела «Мой компьютер» на другом устройстве.</p><label for="ip" class="field">Локальный IPv4-адрес</label><input id="ip" placeholder="192.168.1.15" maxlength="15" autocomplete="off"><div class="actions"><button data-do="dismiss" class="soft">Отмена</button><button class="primary" data-do="search">Найти устройство</button></div>`);
  $('#ip').focus();
 }
 function confirmBox(title,body,action,id,button){
@@ -172,7 +182,7 @@ function verifyModal(){
    if(next){go('home');showCode(next)}
  }
 }
-window.orbitState=snap=>{
+window.orbitaState=snap=>{
  const old=data;data=snap;
  for(const j of data.jobs){
    const prev=old.jobs.find(t=>t.id===j.id);
@@ -185,13 +195,13 @@ window.orbitState=snap=>{
  verifyModal();
  if(snap.check&&!checked){
    checked=true;
-   const report=()=>ipc('check',{ready:$('.ring').naturalWidth>0&&$('.brand img').naturalWidth>0&&$('#self h3')?.textContent===snap.me.name,style:getComputedStyle($('.hero')).height,width:innerWidth,height:innerHeight});
+   const report=()=>ipc('check',{brand:$('.brand').textContent.trim(),title:document.title,ready:document.title==='Orbita'&&$('.brand').textContent.trim()==='Orbita'&&$('.ring').naturalWidth>0&&$('.brand img').naturalWidth>0&&$('#self h3')?.textContent===snap.me.name,style:getComputedStyle($('.hero')).height,width:innerWidth,height:innerHeight});
    if(document.readyState==='complete')report();else addEventListener('load',report,{once:true});
  }
 };
-window.orbitEvent=e=>{
+window.orbitaEvent=e=>{
  if('drag' in e)$('#drop').hidden=!e.drag;
- if(e.closing)confirmBox('Закрыть Orbit?','Передачи прервутся. После запуска Orbit на обоих компьютерах нажмите «Продолжить» у отправителя.','exit','','Закрыть');
+ if(e.closing)confirmBox('Закрыть Orbita?','Передачи прервутся. После запуска Orbita на обоих компьютерах нажмите «Продолжить» у отправителя.','exit','','Закрыть');
  if(e.avatar){editing.avatar=e.avatar;updateEditor()}
  if(e.inbox){editing.inbox=e.inbox;updateEditor()}
  if(e.saved){dismiss();toast('Настройки сохранены')}
@@ -221,7 +231,7 @@ document.addEventListener('click',ev=>{
    case 'search':ipc('probe',{ip:$('#ip').value.trim()});break;
    case 'refresh':
       b.classList.remove('spin');void b.offsetWidth;b.classList.add('spin');ipc('refresh');
-      clearTimeout(timer);timer=setTimeout(()=>{if(!data.peers.length)toast('Устройств пока нет. Проверьте сеть и разрешения Orbit в брандмауэре Windows.')},2600);break;
+      clearTimeout(timer);timer=setTimeout(()=>{if(!data.peers.length)toast('Устройств пока нет. Проверьте сеть и разрешения Orbita в брандмауэре Windows.')},2600);break;
    case 'send':ipc('send',{id:peer});b.disabled=true;break;
    case 'clear':closeModal();break;
    case 'unpick':ipc(a,{index:Number(id)});break;

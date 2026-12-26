@@ -1,9 +1,19 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" role="img" aria-label="Orbita">
  <defs>
-  <linearGradient id="a" x1="0.15" y1="0" x2=".82" y2="1"><stop stop-color="#90faff"/><stop offset=".27" stop-color="#3987ff"/><stop offset=".58" stop-color="#2643ff"/><stop offset="1" stop-color="#56b7ff"/></linearGradient>
-  <linearGradient id="b" x1="0.4" y1="0" x2=".6" y2="1"><stop stop-color="#fff"/><stop offset=".68" stop-color="#8efaff"/><stop offset="1" stop-color="#427bff"/></linearGradient>
+  <linearGradient id="halo" gradientUnits="userSpaceOnUse" x1="13" y1="6" x2="46" y2="57">
+   <stop stop-color="#b2f6ff"/><stop offset=".23" stop-color="#579fff"/>
+   <stop offset=".6" stop-color="#3454ff"/><stop offset="1" stop-color="#1726bc"/>
+  </linearGradient>
+  <linearGradient id="arc" gradientUnits="userSpaceOnUse" x1="6" y1="54" x2="56" y2="10">
+   <stop stop-color="#3b49ff"/><stop offset=".25" stop-color="#438aff"/>
+   <stop offset=".65" stop-color="#7aefff"/><stop offset="1" stop-color="#edffff"/>
+  </linearGradient>
+  <radialGradient id="moon" cx=".28" cy=".2" r=".86">
+   <stop stop-color="#fff"/><stop offset=".45" stop-color="#a8faff"/><stop offset="1" stop-color="#37aeff"/>
+  </radialGradient>
  </defs>
- <g transform="rotate(-36 32 32)"><ellipse cx="32" cy="32" rx="28" ry="17.5" stroke="url(#a)" stroke-width="9.5" fill="none"/>
- <ellipse cx="32" cy="32" rx="24" ry="13.5" stroke="#98dbff" stroke-width="1.6" fill="none"/></g>
- <circle cx="53.5" cy="16" r="7.5" fill="url(#b)" stroke="#091124" stroke-width="2.8"/>
+ <path fill="url(#halo)" d="M47.2 11.6A25.4 25.4 0 0 0 7.5 38.5L19 33.1A13.2 13.2 0 0 1 38.6 20.6Z"/>
+ <path fill="url(#halo)" d="M55.2 21.7A25.4 25.4 0 0 1 15.1 51L26 43.8A13.2 13.2 0 0 0 45.1 31.6Z"/>
+ <path fill="url(#arc)" d="M12.6 33C4.2 42.2 7.9 44.6 19.5 39.9 29 36 41 27.1 49 19c-4.9 9.5-16.5 20.3-28.9 27.3C8.7 52.7 2 52.1 1.8 47.1 1.6 43.2 6.5 37.5 12.6 33Z"/>
+ <circle cx="53.9" cy="12.2" r="7.1" fill="url(#moon)"/>
 </svg>

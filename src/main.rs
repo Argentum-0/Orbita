@@ -23,8 +23,8 @@ use state::*;
 fn main() {
     if let Err(e) = launch() {
         rfd::MessageDialog::new()
-            .set_title("Orbit")
-            .set_description(format!("{e}\n\nПроверьте, не открыт ли уже Orbit."))
+            .set_title("Orbita")
+            .set_description(format!("{e}\n\nПроверьте, не запущена ли уже Orbita."))
             .set_level(rfd::MessageLevel::Error)
             .show();
     }
@@ -39,10 +39,10 @@ fn launch() -> Result<(), Box<dyn std::error::Error>> {
         let guard = File::create(path.join("check.lock"))?;
         return ui::run(app, guard, true);
     }
-    let home = dirs::data_local_dir()
-        .ok_or("Недоступен профиль Windows")?
-        .join("OrbitLAN");
-    let inbox = dirs::download_dir().unwrap_or(home.clone()).join("Orbit");
+    let data = dirs::data_local_dir().ok_or("Недоступен профиль Windows")?;
+    let home = data.join("OrbitaLAN");
+    let downloads = dirs::download_dir();
+    let inbox = downloads.as_deref().unwrap_or(&home).join("Orbita");
     fs::create_dir_all(&home)?;
     let guard = File::options()
         .create(true)
@@ -52,6 +52,7 @@ fn launch() -> Result<(), Box<dyn std::error::Error>> {
     fs2::FileExt::try_lock_exclusive(&guard).map_err(|_| "Приложение уже запущено.")?;
     let tcp = TcpListener::bind(("0.0.0.0", net::PORT))?;
     let udp = UdpSocket::bind(("0.0.0.0", net::PORT))?;
+    import_previous_profile(&data.join("OrbitLAN"), &home, downloads.as_deref())?;
     let app = App::new(home, inbox, net::PORT)?;
     net::listen(app.clone(), tcp)?;
     net::discover(app.clone(), udp)?;

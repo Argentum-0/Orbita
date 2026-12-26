@@ -139,6 +139,61 @@ pub fn load<T: serde::de::DeserializeOwned>(path: &Path) -> io::Result<T> {
     Ok(serde_json::from_slice(&fs::read(path)?)?)
 }
 
+// Import once, while both the app lock and the old TCP port are held.
+// Commit profile.json last so that a failed import can be retried safely.
+pub fn import_previous_profile(
+    old: &Path,
+    home: &Path,
+    downloads: Option<&Path>,
+) -> io::Result<()> {
+    let profile = home.join("profile.json");
+    if profile.try_exists()? || !old.join("profile.json").try_exists()? {
+        return Ok(());
+    }
+    files::verify_dir(old)?;
+    files::verify_dir(home)?;
+    let mut db: Db = load(&old.join("profile.json"))?;
+    if db.profile.inbox == downloads.unwrap_or(old).join("Orbit") {
+        db.profile.inbox = downloads.unwrap_or(home).join("Orbita");
+    }
+    let jobs = home.join("jobs");
+    fs::create_dir_all(&jobs)?;
+    files::verify_dir(&jobs)?;
+    let copy_record = |src: &Path, dst: &Path| -> io::Result<()> {
+        files::check_link(&fs::symlink_metadata(src)?)?;
+        if dst.try_exists()? {
+            files::check_link(&fs::symlink_metadata(dst)?)?;
+            if fs::read(src)? != fs::read(dst)? {
+                return Err(io::Error::other(
+                    "Профили устройств различаются. Данные не перезаписаны.",
+                ));
+            }
+        } else {
+            let tmp = dst.with_extension("import");
+            let mut input = File::open(src)?;
+            let mut output = File::create(&tmp)?;
+            io::copy(&mut input, &mut output)?;
+            output.sync_all()?;
+            drop(output);
+            fs::rename(tmp, dst)?;
+        }
+        Ok(())
+    };
+    copy_record(&old.join("device.json"), &home.join("device.json"))?;
+    for job in &db.jobs {
+        if job.id.len() != 64 || !job.id.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err(io::Error::other("Некорректный номер передачи в истории"));
+        }
+        let name = format!("{}.json", job.id);
+        let src = old.join("jobs").join(&name);
+        if src.try_exists()? {
+            files::verify_dir(&old.join("jobs"))?;
+            copy_record(&src, &jobs.join(name))?;
+        }
+    }
+    save(&profile, &db)
+}
+
 pub fn clean_name(s: &str) -> String {
     s.trim()
         .chars()

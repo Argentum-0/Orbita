@@ -9,6 +9,7 @@ use std::time::Instant;
 
 pub const PORT: u16 = 47832;
 const GROUP: Ipv4Addr = Ipv4Addr::new(239, 255, 48, 32);
+// Wire identifiers and certificate names are fixed for v1 peers.
 const SERVICE: &str = "orbit-lan-v1";
 const DNS: &str = "orbit.local";
 pub struct Identity {

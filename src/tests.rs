@@ -3,7 +3,10 @@ use std::net::{Ipv4Addr, TcpListener};
 use std::time::Instant;
 
 fn test_home() -> PathBuf {
-    let base = PathBuf::from("checks").join(&random()[..12]);
+    let base = std::env::var_os("ORBITA_CHECK_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("checks"))
+        .join(&random()[..12]);
     fs::create_dir_all(&base).unwrap();
     fs::canonicalize(base).unwrap()
 }
@@ -68,7 +71,7 @@ fn transfer_pause_drop_reconnect_and_repeat() {
         .collect::<Vec<_>>();
     fs::write(source.join("2026").join("Архив.zip"), &content).unwrap();
     fs::write(source.join("2026").join("ноль.txt"), []).unwrap();
-    fs::write(base.join("hello.txt"), b"Orbit").unwrap();
+    fs::write(base.join("hello.txt"), b"Orbita").unwrap();
     let paths = vec![source, base.join("hello.txt")];
     a.cut_at.store((3 * files::BLOCK) as u64, Ordering::SeqCst);
     let id = transfer::queue(&a, &key, paths.clone()).unwrap();
@@ -97,7 +100,7 @@ fn transfer_pause_drop_reconnect_and_repeat() {
             .len(),
         0
     );
-    assert_eq!(fs::read(dir.join("hello.txt")).unwrap(), b"Orbit");
+    assert_eq!(fs::read(dir.join("hello.txt")).unwrap(), b"Orbita");
     let id2 = transfer::queue(&a, &key, paths).unwrap();
     consent(&a, &b, &id2);
     wait_for(&a, &id2, |j| j.state == "done");
@@ -215,7 +218,7 @@ fn large_transfer_and_restart() {
             )
         };
         assert_ne!(ok, 0);
-        f.write_all(b"Orbit").unwrap();
+        f.write_all(b"Orbita").unwrap();
         f.seek(SeekFrom::Start((1u64 << 32) - 3)).unwrap();
         f.write_all(b"cross-boundary").unwrap();
         f.seek(SeekFrom::Start(len - 4)).unwrap();
@@ -281,7 +284,7 @@ fn large_transfer_and_restart() {
 fn discovery_exchange_and_avatar() {
     use std::net::UdpSocket;
     let (a, b, base, _) = pair();
-    let pic = files::avatar(Path::new("ui/orbit.png")).unwrap();
+    let pic = files::avatar(Path::new("ui/orbita.png")).unwrap();
     assert!(pic.len() < 12000 && pic.starts_with("/9j/"));
     {
         let mut db = b.db.lock().unwrap();
@@ -392,4 +395,77 @@ fn changed_source_is_not_silently_sent() {
     assert!(j.message.contains("изменился"));
     assert!(!job(&b, &id).folder.exists());
     b.stop.store(true, Ordering::Relaxed);
+}
+
+#[test]
+fn upgrade_preserves_profile_identity_history_and_partial_paths() {
+    let base = test_home();
+    let old = base.join("previous");
+    let new = base.join("OrbitaLAN");
+    let downloads = base.join("Downloads");
+    let initial = App::new(old.clone(), downloads.join("Orbit"), net::PORT).unwrap();
+    let id = random();
+    let old_folder = downloads
+        .join("Orbit")
+        .join("Orbit 2026-01-01 10-00-00 abcdef12");
+    let mut db = initial.db.lock().unwrap();
+    db.profile.name = "Мой ноутбук".into();
+    db.profile.avatar = "violet".into();
+    db.jobs.push(Job {
+        id: id.clone(),
+        state: "waiting".into(),
+        folder: old_folder.clone(),
+        ..Job::default()
+    });
+    initial.persist(&db).unwrap();
+    save(&initial.job_path(&id), &"pending").unwrap();
+    drop(db);
+    fs::create_dir_all(&new).unwrap();
+    import_previous_profile(&old, &new, Some(&downloads)).unwrap();
+    let upgraded = App::new(new.clone(), downloads.join("Orbita"), net::PORT).unwrap();
+    assert_eq!(upgraded.identity.cert, initial.identity.cert);
+    assert_eq!(load::<String>(&upgraded.job_path(&id)).unwrap(), "pending");
+    let mut db = upgraded.db.lock().unwrap();
+    assert_eq!(db.profile.name, "Мой ноутбук");
+    assert_eq!(db.profile.avatar, "violet");
+    assert_eq!(db.profile.inbox, downloads.join("Orbita"));
+    assert_eq!(db.jobs[0].folder, old_folder);
+    assert_eq!(
+        transfer::partial_dir(&old_folder, &id).unwrap(),
+        downloads
+            .join("Orbit")
+            .join(format!(".orbit-{}.partial", &id[..32]))
+    );
+    assert_eq!(
+        transfer::partial_dir(&db.profile.inbox.join("Orbita 2026"), &id).unwrap(),
+        downloads
+            .join("Orbita")
+            .join(format!(".orbita-{}.partial", &id[..32]))
+    );
+    db.profile.name = "Обновлённое имя".into();
+    upgraded.persist(&db).unwrap();
+    import_previous_profile(&old, &new, Some(&downloads)).unwrap();
+    assert_eq!(
+        load::<Db>(&new.join("profile.json")).unwrap().profile.name,
+        "Обновлённое имя"
+    );
+    assert_eq!(
+        load::<Db>(&old.join("profile.json")).unwrap().profile.name,
+        "Мой ноутбук"
+    );
+}
+
+#[test]
+fn upgrade_respects_custom_inbox() {
+    let base = test_home();
+    let old = base.join("previous");
+    let new = base.join("OrbitaLAN");
+    let custom = base.join("Диск для обмена");
+    App::new(old.clone(), custom.clone(), net::PORT).unwrap();
+    fs::create_dir_all(&new).unwrap();
+    import_previous_profile(&old, &new, Some(&base.join("Downloads"))).unwrap();
+    assert_eq!(
+        load::<Db>(&new.join("profile.json")).unwrap().profile.inbox,
+        custom
+    );
 }

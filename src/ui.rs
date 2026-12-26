@@ -9,7 +9,7 @@ use tao::{
     window::{Icon, ResizeDirection, UserAttentionType, WindowBuilder},
 };
 use wry::{DragDropEvent, WebContext, WebViewBuilder};
-const ORIGIN: &str = "http://orbit.localhost/";
+const ORIGIN: &str = "http://orbita.localhost/";
 fn trace(s: &str) {
     if let Ok(mut f) = fs::OpenOptions::new()
         .create(true)
@@ -37,7 +37,7 @@ fn assets(path: &str) -> (&'static str, &'static [u8]) {
             include_bytes!("../ui/app.js"),
         ),
         "/logo.svg" => ("image/svg+xml", include_bytes!("../ui/logo.svg")),
-        "/orbit.png" => ("image/png", include_bytes!("../ui/orbit.png")),
+        "/orbita.png" => ("image/png", include_bytes!("../ui/orbita.png")),
         _ => ("text/plain", b""),
     }
 }
@@ -224,11 +224,11 @@ pub fn run(app: Arc<App>, guard: File, check: bool) -> Result<(), Box<dyn std::e
             )
         })
         .unwrap_or((1060., 730.));
-    let img = image::load_from_memory(include_bytes!("../ui/orbit.ico"))?.to_rgba8();
+    let img = image::load_from_memory(include_bytes!("../ui/orbita.ico"))?.to_rgba8();
     let (iw, ih) = img.dimensions();
     let logo = Icon::from_rgba(img.into_raw(), iw, ih)?;
     let window = WindowBuilder::new()
-        .with_title("Orbit")
+        .with_title("Orbita")
         .with_visible(!check)
         .with_inner_size(LogicalSize::new(w, h))
         .with_min_inner_size(LogicalSize::new(740., 510.))
@@ -251,7 +251,7 @@ pub fn run(app: Arc<App>, guard: File, check: bool) -> Result<(), Box<dyn std::e
     let mut context = WebContext::new(Some(app.home.join("WebView")));
     let view=WebViewBuilder::new_with_web_context(&mut context)
        .with_background_color((10,10,12,255))
-       .with_custom_protocol("orbit".into(),move|_,request|{
+       .with_custom_protocol("orbita".into(),move|_,request|{
            if check{trace(&format!("asset {}",request.uri()));}
            let (mime,bytes)=assets(request.uri().path());
            wry::http::Response::builder().header("Content-Type",mime)
@@ -259,7 +259,7 @@ pub fn run(app: Arc<App>, guard: File, check: bool) -> Result<(), Box<dyn std::e
              .header("Content-Security-Policy","default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'; form-action 'none'")
              .status(if bytes.is_empty(){404}else{200}).body(Cow::Borrowed(bytes)).unwrap()
        })
-       .with_navigation_handler(move|s|{if check{trace(&format!("nav {s}"));}s==ORIGIN || s=="orbit://localhost/" || s=="about:blank"})
+       .with_navigation_handler(move|s|{if check{trace(&format!("nav {s}"));}s==ORIGIN || s=="orbita://localhost/" || s=="about:blank"})
        .with_on_page_load_handler(move|_,url|{if check{trace(&format!("loaded {url}"));}})
        .with_new_window_req_handler(|_,_|wry::NewWindowResponse::Deny)
        .with_ipc_handler(move|req|{
@@ -276,7 +276,7 @@ pub fn run(app: Arc<App>, guard: File, check: bool) -> Result<(), Box<dyn std::e
                 _=>()
             }
             true
-       }).with_url("orbit://localhost/").build(&window)?;
+       }).with_url("orbita://localhost/").build(&window)?;
     if check {
         trace("built");
     }
@@ -287,7 +287,7 @@ pub fn run(app: Arc<App>, guard: File, check: bool) -> Result<(), Box<dyn std::e
         *flow = ControlFlow::Wait;
         let _keep = &guard;
         let emit = |v: Value| {
-            let _ = view.evaluate_script(&format!("window.orbitEvent({v})"));
+            let _ = view.evaluate_script(&format!("window.orbitaEvent({v})"));
         };
         let cmd = match event {
             Event::WindowEvent {
@@ -359,7 +359,7 @@ pub fn run(app: Arc<App>, guard: File, check: bool) -> Result<(), Box<dyn std::e
                 attention = waiting;
                 let data = snap.to_string();
                 if previous != data || cmd["initial"] == true {
-                    let _ = view.evaluate_script(&format!("window.orbitState({data})"));
+                    let _ = view.evaluate_script(&format!("window.orbitaState({data})"));
                     previous = data;
                 }
             }

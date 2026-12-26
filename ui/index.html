@@ -1,11 +1,11 @@
 <!doctype html>
 <html lang="ru"><head>
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Orbit</title><link href="style.css" rel="stylesheet">
+<title>Orbita</title><link rel="icon" type="image/svg+xml" href="logo.svg"><link href="style.css" rel="stylesheet">
 <script defer src="app.js"></script>
 </head><body>
 <header id="top">
-  <div class="brand"><img src="logo.svg" width="38" height="38" alt="">Orbit</div>
+  <div class="brand" aria-label="Orbita"><img src="logo.svg" width="42" height="42" alt="">Orbita</div>
   <nav>
     <button data-do="home" class="active"><i data-icon="arrows"></i>Передача<span id="badge" hidden></span></button>
     <button data-do="history"><i data-icon="clock"></i>История</button>
@@ -20,11 +20,11 @@
 <main id="scroll"><div class="wrap">
   <section id="home">
     <div class="hero">
-      <img class="ring" src="orbit.png" alt="">
+      <img class="ring" src="orbita.png" alt="">
       <div class="copy">
         <div class="online"><span class="pulse"></span><span id="status">Локальная сеть</span></div>
         <h1>Отправить файлы</h1>
-        <p>Перетащите файлы и папки сюда или выберите их ниже</p>
+        <p>Перетащите сюда файлы или выберите их на компьютере</p>
         <div class="buttons">
           <button data-do="files" class="primary"><i data-icon="filePlus"></i>Выбрать файлы</button>
           <button data-do="folder" class="soft"><i data-icon="folder"></i>Выбрать папку</button>
@@ -37,19 +37,19 @@
       <section class="panel devices">
         <div class="section-head">
            <h2>Устройства рядом</h2><span id="count">0</span>
-           <button class="ico end" data-do="refresh" title="Обновить список"><i data-icon="refresh"></i></button>
+           <button class="ico end" data-do="refresh" title="Найти устройства"><i data-icon="refresh"></i></button>
         </div>
         <div id="peers"></div>
-        <button class="link manual" data-do="probe"><i data-icon="plus"></i>Добавить по IP</button>
+        <button class="link manual" data-do="probe"><i data-icon="plus"></i>Найти по IP</button>
       </section>
       <section class="panel local">
-        <div class="section-head"><h2>Этот компьютер</h2><button class="ico end" data-do="settings" title="Изменить профиль"><i data-icon="pen"></i></button></div>
+        <div class="section-head"><h2>Мой компьютер</h2><button class="ico end" data-do="settings" title="Изменить профиль"><i data-icon="pen"></i></button></div>
         <div id="self"></div>
       </section>
     </div>
   </section>
   <section id="history" hidden>
-    <div class="history-head"><h1>История</h1><button data-do="open" class="soft"><i data-icon="folder"></i>Папка приёма</button></div>
+    <div class="history-head"><h1>История передач</h1><button data-do="open" class="soft"><i data-icon="folder"></i>Папка приёма</button></div>
     <div class="filters"><button data-do="all" class="chosen">Все</button><button data-do="out">Отправленные</button><button data-do="in">Полученные</button></div>
     <div id="archive"></div>
   </section>

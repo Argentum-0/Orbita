@@ -83,6 +83,7 @@ fn control(r: &mut impl Read) -> Result<Control> {
 fn code(k: [u8; 8]) -> String {
     format!("{:06}", u64::from_be_bytes(k) % 1_000_000)
 }
+// The v1 handshake must yield the same verification code on older peers.
 const LABEL: &[u8] = b"EXPORTER-Orbit-file-verification-v1";
 fn summary(items: &[Item]) -> String {
     let roots = items.iter().filter(|i| !i.path.contains('/')).count();
@@ -480,7 +481,7 @@ fn receive_session(app: &App, id: &str, h: Hello, s: &mut net::Server) -> Result
             }
             let now = chrono::Local::now();
             let folder = db.profile.inbox.join(format!(
-                "Orbit {} {}",
+                "Orbita {} {}",
                 now.format("%Y-%m-%d %H-%M-%S"),
                 &id[..8]
             ));
@@ -504,6 +505,16 @@ fn receive_session(app: &App, id: &str, h: Hello, s: &mut net::Server) -> Result
     set_result(app, id, &result);
     result?;
     send(s, &Control::Complete)
+}
+
+pub(crate) fn partial_dir(dest: &Path, id: &str) -> Result<PathBuf> {
+    let inbox = dest.parent().ok_or_else(|| bad("Папка не выбрана"))?;
+    let legacy = dest
+        .file_name()
+        .and_then(|n| n.to_str())
+        .is_some_and(|s| s.starts_with("Orbit "));
+    let prefix = if legacy { ".orbit" } else { ".orbita" };
+    Ok(inbox.join(format!("{prefix}-{}.partial", &id[..32])))
 }
 
 fn receive_data(
@@ -539,7 +550,7 @@ fn receive_data(
     }
     let dest = app.db.lock().unwrap().job(id).folder.clone();
     let inbox = dest.parent().ok_or_else(|| bad("Папка не выбрана"))?;
-    let root = inbox.join(format!(".orbit-{}.partial", &id[..32]));
+    let root = partial_dir(&dest, id)?;
     fs::create_dir_all(inbox).map_err(disk)?;
     files::verify_dir(inbox)?;
     if dest.try_exists()? {
