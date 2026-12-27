@@ -6,12 +6,17 @@
 
 **Android ↔ Windows** · **Android ↔ Android** · **Windows ↔ Windows**
 
+> [!WARNING]
+> **Пока не запускайте Orbita 0.1.2 для Windows.** Microsoft Defender пометил `Orbita.exe` как `Trojan:Win32/Bearfoos.A!ml`. В ZIP находится тот же EXE. Причина срабатывания пока не установлена.
+>
+> Не восстанавливайте файл из карантина и не отключайте защиту. Если вы уже запускали эту версию, [обновите базы Defender и выполните полную проверку ПК](https://support.microsoft.com/ru-ru/windows/security/threat-malware-protection/virus-and-threat-protection-in-the-windows-security-app).
+
 ## Скачать
 
 | Платформа | Загрузка | Как запустить |
 | --- | --- | --- |
 | Android 8.0 и новее | [**APK · 0.2.0**](https://github.com/Argentum-0/Orbita/releases/download/android-v0.2.0/Orbita-0.2.0-Android.apk) | Откройте APK на телефоне и установите Orbita. |
-| Windows x64 | [**EXE · 0.1.2**](https://github.com/Argentum-0/Orbita/releases/download/android-v0.2.0/Orbita.exe) · [ZIP](https://github.com/Argentum-0/Orbita/releases/download/android-v0.2.0/Orbita-0.1.2-Windows-x64.zip) | Запустите `Orbita.exe`. Если скачали ZIP, сначала распакуйте его. |
+| Windows x64 | Ссылки временно убраны | Версию 0.1.2 пока не запускайте. |
 
 [Все версии и контрольные суммы](https://github.com/Argentum-0/Orbita/releases)
 
